@@ -429,6 +429,17 @@ interview's tools waited for the person's approval, so both are allowed without 
 - Contacting the model hub at launch, before any press: round 5 already asks as *Install Model* shows; this moves it
   earlier, and section 4.2's promise is to be said accordingly.
 
+### Honesty in the onboarding's messages
+
+**Decided 2026-12-30, not written:** the onboarding's messages, those still to be written, carry *honesty to earn your trust*
+(`../../Direction/MilaVision.md` 3.2). *Proposed* as what that asks of them:
+
+- **They show it, and never ask for it.** A message says what Mila does and what it cannot do, and never tells the person to trust it.
+- **Each is true of the version that shows it.** A message says only what a test has shown, or says plainly what is not there yet, such as that what
+  Mila keeps is not encrypted.
+- **They say that Mila can be wrong,** and how to check what it says.
+- **Each is in the name of whoever wrote it.** The greeting is the open case above.
+
 ### The interview's goals (round 10, 2026-11-25)
 
 Set out from a test of the interview as built at `+164`. The interview is *Setting up Mila*, the

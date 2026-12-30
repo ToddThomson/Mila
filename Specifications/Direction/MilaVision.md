@@ -246,6 +246,7 @@ Each word in the vision has to mean something that can be checked. A promise nob
 | **Secure** | Content Mila reads cannot make it act against you, and each action runs under what you allowed. | Proposed |
 | **Safe** | Mila does not quietly take over. It understands, proposes and acts at levels you control, and what it did can be seen and, where possible, undone. | Proposed |
 | **Personal** | Mila knows your context, so you do not have to explain your life again each time, and it can show where what it knows came from. | Proposed |
+| **Honest** | Mila says what happened, and what it does not know, did not check or got wrong. It never speaks as you or as the model, and it shows where what it says came from (3.2). | Decided 2026-12-30 |
 
 **What the local promise means.** Mail still arrives from your mail provider and a calendar from its server. What Mila
 learns from them stays with you. The model, the index and the reasoning are on your machine. A frontier model could
@@ -286,6 +287,47 @@ A person or a program says what it wants done. Mila finds what the machine has, 
 
 **The check:** on each machine we test, a fresh install reaches a first useful reply with no hardware, format or memory
 question asked, and no setting changed.
+
+### 3.2 Honesty to earn your trust
+
+**Decided 2026-12-30:** Mila is honest, to earn the person's trust. Many people do not trust AI, and Mila is to give them a reason to. **Honesty is
+the promise. Trust is what a person gives** when Mila is honest and keeps the other promises, so Mila never claims it. How Mila works
+for and with a person should always build it.
+
+**Honest has four parts:**
+
+1. **Mila says only what happened.**
+2. **It admits what it does not know, did not check or got wrong.**
+3. **It never speaks for the person or for the model.** The voices are `../Apps/Assistant/AssistantWhatTheModelIsTold.md` 3's. What Mila drafts for a
+   person to send is theirs only once they have seen it and approved it (*proposed*).
+4. **It shows where what it says came from.**
+
+The rest of this section is *proposed*.
+
+**The aim is trust that is deserved.** Someone who trusts Mila more than it has earned is worse off, so Mila also shows when to check.
+
+**Code holds what it can, and the rest is measured.** Code can keep the record true, the voices apart and the sources real. Whether a
+model's own words are true cannot be held by code. It is measured on each model Mila Assistant offers, and the figures are published.
+
+| Part | What shows it |
+|---|---|
+| What happened | No step of a plan shows as done unless it was itself marked done. Claims of work the record does not hold are counted, on real tasks |
+| What it admits | Asked what it cannot know, how often a model says so. An action that failed, or waits for the person, is never reported as done |
+| The voices | A scripted run finds no turn under another's name, and no pasted text given as the person's |
+| The sources | Every page and chat a reply names is one it read. An answer from the model's memory can be told from one that has a source |
+
+**Where it is not true today** (read in the code and in earlier runs at `0.21.0-dev+244`, nothing run for this):
+
+- **What happened:** models have claimed files, notes and changes that the record shows they never made (9.3), and nothing compares a reply with
+  the record. The app marks steps of a plan done that nobody marked.
+- **What it admits:** a failed step and a reply cut short are shown. A model's wrong answer is often a confident one
+  (`../Tools/ContextProfile.md`), and Mila has no way to say that something it said earlier was wrong.
+- **The voices:** the app still writes as the person and as the model. What replaces that is designed and not built.
+- **The sources:** kept for the files Mila makes and for what it remembers of a person. A reply's own are only asked for in the prompt, and nothing
+  checks them.
+
+Those not filed before are in `../../Issues/Untriaged.md`, each with the word *honest*. Whether *honest* joins the four words of 12.1 as a condition of
+v0.21.0 is *open* (section 14, question 12).
 
 ## 4. Two perspectives, one Mila
 
@@ -415,7 +457,7 @@ cannot ask about everything, and people stop reading prompts they see all day.
 
 **Two separate questions about every piece of content** (*proposed*):
 
-- **May it direct an action?** This is about trust in who wrote it.
+- **May it direct an action?** This is about who wrote it.
 - **May it leave the machine?** This is about how private it is.
 
 They differ: a public web page may leave freely and must not direct anything; a stranger's email is both untrusted and
@@ -431,7 +473,7 @@ private; the person's typed words direct Mila and may still be private.
 | The person's own files | No, to begin with, and the cost is counted before this is final | Only with approval | Decided to start (`../Apps/Assistant/AssistantInterface.md` question E): a file in their folder may have come from anywhere |
 | A downloaded document | **Open**, starting from no | Only with approval | Needs discussion |
 | Mail from people they know | **Open** | Only with approval | Needs discussion: an account can be compromised |
-| What the model wrote after reading any of these | Takes the least trust of what it read | Takes the most privacy of what it read | Proposed |
+| What the model wrote after reading any of these | Only if everything it read may | Takes the most privacy of what it read | Proposed |
 
 The last row is the difficult one. Labelling the input is not enough, because a model that has read a hostile message
 may carry its influence into everything it writes next. The same applies to a compaction summary, which merges sources
@@ -659,7 +701,7 @@ and Linux, with Linux's window stated as unverified because WSL cannot run it (`
 | 3 | **Approve each outward action specifically:** no *for this conversation* on one, the question shows what leaves and where, a link shows its address before it opens, and redirects and `http` are decided | `Mila::Agents`, app | Tests on the gate and the page; checked in the window |
 | 4 | **Test the local promise:** no approval, no accepted connection, through a scripted transport | `Mila::Agents`, tests | A conformance test that fails with the check removed |
 | 5 | **Protect what is at rest:** the search key in the credential store (*done*). Encrypting conversations is open (section 6) | App, spec | Key moved on all three platforms |
-| 6 | **Discuss and specify trust:** section 8's table, invariants and `../Agents/ToolCalling.md` open decision 2 | Spec | Decisions recorded |
+| 6 | **Discuss and specify what content may direct:** section 8's table, invariants and `../Agents/ToolCalling.md` open decision 2 | Spec | Decisions recorded |
 | 7 | **Labels on what enters a conversation,** starting with tool results, kept through storage and compaction | `Mila::Agents` | A label survives each path, by test |
 | 8 | **Carry source records in the project store** when `../Apps/Assistant/AssistantInterface.md` phase 4 builds it | App | The phase 4 schema holds them |
 | 9 | **Read-only "find it" over past chats and a chosen folder:** "find the invoice from six months ago" | Spec, library, app | Measured: found, cited correctly, and honest when not found |
@@ -675,6 +717,9 @@ their recommendations were taken on 2026-11-18.
 ## 12. How this governs the work
 
 **Decided: everything we do from now on builds towards this.**
+
+**Decided 2026-12-30: honesty is how we build Mila too** (3.2). What we say of Mila, in a spec, a test's report, a model card or a release, is held
+to the same four parts: only what happened, what is not known or not checked said as plainly, and where each figure came from.
 
 *Proposed as what that means in practice:*
 
@@ -733,7 +778,7 @@ unplaced.
 ## 14. Open decisions
 
 1. **The final form of the local promise.** Section 3 is current thinking.
-2. **Trust:** how Mila treats downloaded documents and mail from known people (section 8). The person's own files start
+2. **What content may direct:** how Mila treats downloaded documents and mail from known people (section 8). The person's own files start
    as content that may not direct Mila (`../Apps/Assistant/AssistantInterface.md` 5.6, question E, decided 2026-11-18).
 3. **Standing access:** how much may Mila read without being asked each time, beyond a folder the person named? A named
    folder starts read-only and is listed where it can be removed (`../Apps/Assistant/AssistantInterface.md` 4.12, question G,
@@ -763,6 +808,8 @@ unplaced.
     structure comes first; and how the projects built today, a folder with its `.mila` in `Documents/Mila`, become the
     first nodes. *Taken up 2026-12-09:* `../Apps/Assistant/AssistantWorkspaceNodes.md`
     designs it, its journal and tree built first.
+12. **Whether *honest* joins the four words** (3.2, 12.1) as a condition of v0.21.0. Recommended: yes. What code can hold has to pass, and what
+    is measured is published with its figures. It adds work to the release, and `ROADMAP.md` would say so.
 
 ## 15. Relationship to other specs
 

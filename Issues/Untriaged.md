@@ -176,3 +176,40 @@ Some tests fail in every run for a reason outside the change, which hides a new 
 
 Word: *safe*. A message written in another project ends the chat and begins a new one, while the model's conversation goes on. `beginChatIn` ends only the allowance for commands. *Allow for this chat* given to another tool is kept by the gate
 (`ToolGate::allowed_for_conversation_`), which only a new conversation clears, so it goes on into the next project's chat. Reading outside content still withdraws it. Read in the code, not run.
+
+## A plan shows steps as done that nobody marked done
+
+`Apps/Assistant/Session/Src/Tools/Assistant.TaskPlan.ixx` (`TaskPlan::update`), `Apps/Assistant/Ui/state.js` (the sections of a plan) @ 785f6798
+
+Word: *honest*. Marking a step done, skipped, failed or started also marks every earlier step still open as done, those never started among them. The project's saved plan then says so to the person and to every later chat. The model
+is told in the call's result, the person is not. It was added so that a model with marks to catch up on would not mark them one by one, which had looped for 16,000 tokens (2026-11-28), and `AssistantInterface.md` 7 names the cost. Three tests
+hold it. The loop needs only that the earlier steps close, not that they are called done: *not marked* would be true. Read in the code, not run. Found while adding honesty to the vision.
+
+## Mila is told that nothing leaves but searches and pages, which a command with the network makes false
+
+`Apps/Assistant/Prompts/general.json` (the first passage of `system_prompt`) @ 785f6798
+
+Word: *honest*. *What they tell you stays there, except what you search for or open on the web.* A command with the network can send what it can read to any public address, once the person approves it (`MilaVision.md` 10). So
+Mila, asked what leaves the computer, answers from a false statement. The passage is in every chat, whether commands are on or off. Read in the prompt; no model was asked. Found while adding honesty to the vision.
+
+## Nothing compares what a reply says was done with what was done
+
+`Apps/Assistant/Session/Src/Implementation/SessionProcess.Turn.cpp` (`recordTurn`) @ 785f6798
+
+Word: *honest*. A model can say it wrote a file, moved a chat or kept a note with no call that did so. *Seen* with Qwen 3.8 27B (`MilaVision.md` 9.3) and with Gemma 4 12B (`AssistantInterface.Journal.md`, phases 6 and 7: *added* before the move,
+*noted* with no call). The calls are stored beside the reply and shown in the chat, and the window is designed so that people need not read them. How often it happens on the models of today is not measured. The supervisor's design has a reply that
+contradicts the record as one of its signals, and is in no release. Code cannot read every claim out of free text: a line from the record of what the reply changed is one way. Found while adding honesty to the vision.
+
+## Nothing checks the pages and chats a reply names, or marks an answer that has no source
+
+`Apps/Assistant/Prompts/general.json` (the `search_chats` and `web_search` passages), `Apps/Assistant/Session/Src/Implementation/SessionProcess.Turn.cpp` (`recordTurn`) @ 785f6798
+
+Word: *honest*. The prompt asks a model to give the addresses it used and to name the chat a thing came from. The reply is stored as written: an address it never read looks the same as one it did, and so does an answer from the model's memory. The calls of
+the turn hold what was read, so the first can be checked in code. No made-up address has been looked for. Found while adding honesty to the vision.
+
+## Mila has no way to say that something it said earlier was wrong
+
+`Specifications/Direction/MilaVision.md` 3.2 @ 785f6798
+
+Word: *honest*. An absence, in the specs and the code. A project's note is replaced whole and a remembered item deleted, so what was wrong goes without a word to the person who may have relied on it, and the reply that said it stays as it was. Section 1.1 of the vision
+keeps a belief shown wrong, marked refuted, in a project's journal, and that is not built. Found while adding honesty to the vision.
