@@ -1006,6 +1006,12 @@ namespace Mila::Dnn
             requireStoredTableMatches<typename ChassisTransformer<TWeightQuantization, TGlobalKvCachePolicy, kFeedForward>::TableQuantizationPolicy>(
                 "GemmaModel::planDeployment", path, reader );
 
+            if ( request.getImageWeights() && request.getImageWeightsPlacement() == ImageWeightsPlacement::Host )
+            {
+                throw std::invalid_argument(
+                    "GemmaModel::planDeployment: Gemma's image weights are kept on the device, and the request keeps them in host memory" );
+            }
+
             // Construction commits no device memory, but it creates the execution context, which holds some;
             // the reading is taken after it, as the load's build will find the device (Deployment.md 9).
             const auto network = constructNetwork<TWeightQuantization, TGlobalKvCachePolicy, kFeedForward>(

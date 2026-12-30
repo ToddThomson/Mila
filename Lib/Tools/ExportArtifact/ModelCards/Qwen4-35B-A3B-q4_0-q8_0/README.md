@@ -17,13 +17,14 @@ Qwen's 35-billion-parameter mixture-of-experts model, packaged for
 [Mila](https://github.com/ToddThomson/Mila) so that it runs on a single 16 GB graphics card. It holds a
 conversation, thinks before it answers, and calls tools.
 
-**About 43 GB to download.** It needs:
+**About 44 GB to download.** It needs:
 
 - Windows or Linux, and an NVIDIA GPU with 16 GB of memory
 - 32 GB of system memory: up to 15 GB of it holds the part of the model that the card has no room for
 - An SSD: part of the model is read from it as the model runs
 
-It does not run on a Mac. It reads and writes text; images are not supported.
+It does not run on a Mac. It reads and writes text, and in Mila Assistant on Windows it also answers questions about
+pictures.
 
 ## Run it
 
@@ -68,6 +69,7 @@ Benchmark scores against the original model are not yet measured.
 | `ngram_table.tf_layer_1.safetensors` | Weights read from the SSD as the model runs |
 | `expert_ranking.safetensors` | Which experts to keep on the graphics card |
 | `qwen4_35b_a3b_drafter_q4_0-q8_0.safetensors` | Draft model, which makes replies faster where it fits on the GPU beside the model |
+| `qwen4_35b_a3b_image_bf16.safetensors` | Vision tower, which reads pictures |
 | `qwen38_tokenizer.bin` | Tokenizer |
 | `mila.json` | What the model is and can do, and each file's checksum |
 | `LICENSE` | Apache License 2.0 |
@@ -90,7 +92,8 @@ Per the Apache 2.0 requirement to state changes:
   weights to Q8_0
 - The n-gram table stored as FP8, in a file of its own
 - The multi-token prediction layer, quantized the same way, stored in a file of its own as the draft model
-- Converted to Mila's safetensors layout, without the vision tower
+- The vision tower stored as BF16, in a file of its own
+- Converted to Mila's safetensors layout
 - No fine-tuning, distillation, or other change to what the model learned
 
 ## License and attribution

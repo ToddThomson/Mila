@@ -114,7 +114,8 @@ rounding remains is 11 to 75 MiB a model. Gemma's keys stored once
 ### 2.2 Images, and where a vision tower's weights are
 
 *Decided 2026-12-28. Built: Gemma 4 12B on CUDA, loaded with its image weights unasked by the model handle, `Request::withTextAlone` leaving them out (`0.21.0-dev+237`). The plan states the largest
-image it reads, which is the model's normal size (`Plan::largestImageTokens`), and Gemma 4 26B-A4B's and Qwen 4's towers run on CUDA, whole on the card alone. Not built: the planner's choice of a tower's place, images above the normal size, and the reasons a plan gives for both. A published model listed before it is installed is planned with its image file's size kept free.*
+image it reads, which is the model's normal size (`Plan::largestImageTokens`), and where the image weights are (`Plan::imageWeightsPlacement`, which a request may fix). Qwen 4's tower runs on CUDA from either place, the planner choosing (since 2026-12-30);
+Gemma 4 26B-A4B's is whole on the card alone, and a request for the other place is refused by name. A published model is planned before it is installed with its image weights, from their file's header. Not built: Gemma's tower in host memory, images above the normal size, and the reasons a plan gives for both.*
 
 **An image is input of the same standing as text.**
 
@@ -142,6 +143,10 @@ The plan states the largest image it reads, where the tower is, and the reason f
 - **On the device**, loaded with the model.
 - **In ordinary host memory**, read at the load. For an image each layer is copied to one of two pinned buffers and from there to one of two slots in the workspace, one layer computing while the next
   arrives. Only the two buffers count in the pinned budget (3.7): 61 MB for Qwen 4's tower and 81 MB for Gemma's, in place of 0.89 and 1.15 GB.
+  What is not a layer takes its turn there too: Qwen 4's patch projection in the second slot before the layers, and its merger, twice a layer's size, over both after them.
+  The load puts each part in its slot as the components load themselves and copies back what is there, so no layout of theirs is assumed (`CudaWeightStaging`).
+
+The image's tokens are copied to ordinary host memory as soon as the tower has made them, and each prefill chunk takes its own from there: the decoder writes over the workspace, and one image may span two chunks or be asked about again.
 
 *Not taken: the whole tower in pinned memory.* It is 1 to 5 ms faster an image, and on a machine that already pins all it may it costs the conversation (Qwen 4 on the RTX 4070, below).
 A device whose memory is the machine's keeps the tower loaded: there is no second place.
@@ -154,14 +159,26 @@ A device whose memory is the machine's keeps the tower loaded: there is no secon
 | Gemma 4 26B-A4B, 512 | 103 MB, and 17 MB | 560 tokens in 99 MB, with one slot; 280 in 110 MB, with both and the attention buffers |
 | Qwen 4, 4,096 | 728 MB, and 67 MB | about 10,700 tokens |
 | Qwen 4, 2,048 | 373 MB, and 34 MB | about 5,000 tokens |
+| Qwen 4, 1,024 | 187 MB | none of the normal size: it needs 250 MB, and the 63 MB more are priced |
+
+Qwen 4's 250 MB for 4,096 tokens are the built tower's: 189 MB to compute in and 61 MB for the two slots.
 
 Gemma's rows are the built tower's own list (*priced* 2026-12-29): 29 MB for a normal image, its feed-forward taking a quarter of the patches at a time, and 81 MB for both slots.
 
 So at the chunks both models plan on Mila's two cards a normal image fits, with both slots. Without sharing the workspace, Gemma 4 26B-A4B's plan on a 16 GB card drops from a 1,024-row chunk to 512 for two slots and the working memory
 (*planned* 2026-12-28, at 142 MB), and with the tower whole on the card it holds 512 tokens and not 1,024 (*planned* 2026-12-29, 87 MB over with 77 MB of working memory; with 29 MB, 39 over by arithmetic).
 
-**What each place costs in time** (*measured* 2026-12-28 with the library's `Linear` and vision attention at each tower's sizes and random weights; the norms, gates and additions are left out, and no real tower has run).
-27 layers, to the last one's output, which was the same bit for bit in every place:
+**What each place costs in time.** Qwen 4's own tower, from an image in host memory to its tokens, the same bit for bit from both places on both cards (*measured* 2026-12-30, medians of five; `Qwen4.VisionTower.Cuda.cpp`):
+
+| Image | RTX 5060 Ti: on the device, host memory | RTX 4070 |
+|---|---|---|
+| 280 tokens | 57, 87 ms | 52, 147 ms |
+| 1,024 tokens | 182, 190 ms | 162, 185 ms |
+| 3,600 tokens | 1,139, 1,149 ms | 974, 990 ms |
+
+A small image waits for the copy, 893 MB whatever its size, and a large one hides it behind the computing. The tower's part of a load is 0.45 to 0.54 s in place of 0.20 to 0.22.
+
+Before a tower was built, with the library's `Linear` and vision attention at each tower's sizes and random weights, the norms, gates and additions left out (*measured* 2026-12-28), 27 layers to the last one's output:
 
 | Image | RTX 5060 Ti: on the device, host memory | RTX 4070 |
 |---|---|---|
@@ -176,8 +193,7 @@ With one slot an image takes 34 to 114 ms longer than with two (*measured* with 
 **The workspace is free to lend.** With every activation the components publish overwritten by NaN between two turns, both Gemma 4 models and Qwen 4 wrote the same tokens as without
 (*measured*, 5060 Ti, and Qwen 4 on the 4070 as well). A block's query, key and value splits are not published and were not overwritten; each pass writes them before it reads them.
 
-**Two changes come first:** each model's workspace becomes one block of memory that either the decoder or the tower lies in, where Gemma's is an allocation for each slot and Qwen 4's is
-one only in part; and Gemma's 47 MB table of positions, larger than a slot, gives up only the rows an image needs, picked in host memory.
+**One block of memory** holds each model's workspace, so that either the decoder or the tower lies in it. Qwen 4's is one. Gemma's is still an allocation for each slot; and Gemma's 47 MB table of positions, larger than a slot, is to give up only the rows an image needs, picked in host memory.
 
 **Qwen 4 on the RTX 4070, where pinned memory is short.** Its experts already pin 14,518 of the 15,418 MiB Windows allows. The tower would fit in the 900 MiB left, but the last block pinned needs twice its size free
 (3.7), so the plan pays for it. *Planned* 2026-12-28 on that card's own readings, 11,106 MiB free, the tower taken as 878 MiB and the two buffers as 60:
@@ -200,7 +216,7 @@ So the two buffers are what this card needs, and the workspace at its 2,048-row 
   | Replies at 45 or more | 7 of 16 | 0 of 16 |
   | Reading 60,000 tokens or more | 64 s | 140 s |
 
-  The tower in ordinary memory is planned to give back the plan for text alone, so at best its rates (*expected*, not measured): still short once a conversation is long. Three replies on one text run faster, to 80 a second, as the experts in use move to the card (`mila-reply-latency`), which is not how a master is used.
+  The tower in ordinary memory gives back the plan for text alone and, on a short reply, its rate (*measured* 2026-12-30, `../Dnn/Models/Qwen4/Qwen4-MoE.md` 2.1). The eight questions are not asked again: by the first column it is still short once a conversation is long. Three replies on one text run faster, to 80 a second, as the experts in use move to the card (`mila-reply-latency`), which is not how a master is used.
 - *Open:* ordinary memory can be written to the page file on a computer short of it, and an image then waits on the drive; reading 1.15 GB took 0.36 s.
 
 **Why no image may cost a second load** (*measured* 2026-12-28, 5060 Ti where not said, weights read from the drive and then from Windows' file cache). A saved cache goes back only into the loaded model that
@@ -218,9 +234,12 @@ saved it, so the whole conversation is read again:
 
 *Gates:*
 - On readings from 12 to 48 GB in small steps, for both models, more memory never plans less, and every plan reads a normal image. Text passes
-  (`DeploymentPlanner.DeviceSizes.Cuda.cpp`, since 2026-12-28); images join when the tower is priced. These check decisions. Speed on 24 GB and above is not measured.
-- On both of Mila's cards, the plan with images has the context, chunk, experts, draft model and cache of the plan for text alone, and text replies are the same tokens at the same rate.
-- The same image gives the same bits with the tower in either place.
+  (`DeploymentPlanner.DeviceSizes.Cuda.cpp`, since 2026-12-28), and Qwen 4 with images (2026-12-30); Gemma 4 26B-A4B's join when its tower is priced in the workspace. These check decisions. Speed on 24 GB and above is not measured.
+  From 4 to 48 GiB free in steps of 512 MiB, Qwen 4's plan with images is the plan for text alone at 81 of 89 sizes (*planned* 2026-12-30). At three it has one expert a layer fewer, for a table of 2 MiB that is the tower's own. At the other five, under 7 GiB
+  free, the prefill chunk is 1,024 rows or fewer, and the tower's block costs 4,096 to 16,384 tokens of context, or the plan at 4 GiB.
+- On both of Mila's cards, the plan with images has the context, chunk, experts, draft model and cache of the plan for text alone, and text replies are the same tokens at the same rate. **Passed** for Qwen 4 2026-12-30, but for one expert a layer of 103 on the
+  RTX 5060 Ti (`Qwen4Model.Image.Cuda.cpp`).
+- The same image gives the same bits with the tower in either place. **Passed** for Qwen 4 on both cards 2026-12-30.
 
 ---
 
@@ -603,7 +622,7 @@ planner applies this order, strictly:
    5. The draft model in use.
    6. More experts on the device.
    7. The uncompressed KV cache.
-   8. The larger image it can read, and then a vision tower on the device (2.2; *not built*).
+   8. The larger image it can read (2.2; *not built*), and then a vision tower's weights on the device (`PlanMerit::image_weights_on_device`).
 
    Every plan compared reads an image of the normal size, where the model accepts images and the request does not ask for text alone (2.2; *not built*).
 

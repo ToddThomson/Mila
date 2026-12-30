@@ -42,6 +42,7 @@ namespace Mila::Dnn
         Slot fourth;    // the values
         Slot hidden;    // the feed-forward's hidden values, over second, third and fourth
         Slot merged;    // the merger's hidden values, over second
+        Slot soft_tokens; // the tower's output, over first, whose patches the merger has read by then
 
         /// The most patches the feed-forward takes at once, half the image's. It treats each patch alone, and taken in parts its
         /// wide projection fits where attention's queries, keys and values were.
@@ -86,7 +87,8 @@ namespace Mila::Dnn
                 .third = slot( patches, width, 3 * width * patches ),
                 .fourth = slot( patches, width, 4 * width * patches ),
                 .hidden = slot( feedForwardPatches( patches ), config.getHiddenDimension(), 2 * width * patches ),
-                .merged = slot( patches / group, group * width, 2 * width * patches ) };
+                .merged = slot( patches / group, group * width, 2 * width * patches ),
+                .soft_tokens = slot( patches / group, config.getModelDim(), width * patches ) };
         }
     };
 }

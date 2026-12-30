@@ -122,12 +122,34 @@ namespace Mila::Distribution
 
         const ModelFile* weights = manifest_->file( kWeightsRole );
 
-        if ( weights == nullptr || weights->sha256.empty() )
+        if ( weights == nullptr )
         {
             throw std::runtime_error( std::format( "'{}': its manifest names no weights with a digest", name() ) );
         }
 
-        const std::filesystem::path path = store.root() / "headers" / ( "sha256-" + weights->sha256 + ".header" );
+        return headerOf( *weights, hub, store );
+    }
+
+    std::optional<std::filesystem::path> PublishedModel::imageWeightsHeader( const IModelHub& hub, const ModelStore& store ) const
+    {
+        const ModelFile* images = manifest_ ? manifest_->file( kImageRole ) : nullptr;
+
+        if ( images == nullptr )
+        {
+            return std::nullopt;
+        }
+
+        return headerOf( *images, hub, store );
+    }
+
+    std::filesystem::path PublishedModel::headerOf( const ModelFile& file, const IModelHub& hub, const ModelStore& store ) const
+    {
+        if ( file.sha256.empty() )
+        {
+            throw std::runtime_error( std::format( "'{}': its manifest names no {} with a digest", name(), file.role ) );
+        }
+
+        const std::filesystem::path path = store.root() / "headers" / ( "sha256-" + file.sha256 + ".header" );
         std::error_code ignored;
 
         if ( std::filesystem::exists( path, ignored ) )
@@ -135,17 +157,18 @@ namespace Mila::Distribution
             return path;
         }
 
-        const std::string length_bytes = hub.fetchFilePart( coordinate_, weights->path, 0, sizeof( std::uint64_t ) );
+        const std::string length_bytes = hub.fetchFilePart( coordinate_, file.path, 0, sizeof( std::uint64_t ) );
         const std::uint64_t header_length = readLittleEndian( length_bytes );
 
         if ( header_length == 0 || header_length > kMostHeaderBytes
-            || ( weights->bytes != 0 && sizeof( std::uint64_t ) + header_length > weights->bytes ) )
+            || ( file.bytes != 0 && sizeof( std::uint64_t ) + header_length > file.bytes ) )
         {
             throw std::runtime_error( std::format(
-                "'{}': its weights do not begin with a safetensors header (length {})", name(), header_length ) );
+                "'{}': its {} do not begin with a safetensors header (length {})", name(),
+                file.role == kImageRole ? "image weights" : "weights", header_length ) );
         }
 
-        const std::string header = hub.fetchFilePart( coordinate_, weights->path, sizeof( std::uint64_t ), header_length );
+        const std::string header = hub.fetchFilePart( coordinate_, file.path, sizeof( std::uint64_t ), header_length );
 
         std::filesystem::create_directories( path.parent_path() );
 

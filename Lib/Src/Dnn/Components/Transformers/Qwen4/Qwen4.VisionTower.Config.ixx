@@ -190,6 +190,13 @@ namespace Mila::Dnn
                     "Qwen4VisionTowerConfig: {} heads do not divide a width of {}", num_heads_, embedding_dim_ ) );
             }
 
+            // The tower's output takes the place of the merger's normed patches.
+            if ( model_dim_ > embedding_dim_ * getPatchesPerToken() )
+            {
+                throw std::invalid_argument( std::format( "Qwen4VisionTowerConfig: a soft token of {} is wider than its {} patches of {}",
+                    model_dim_, getPatchesPerToken(), embedding_dim_ ) );
+            }
+
             if ( !( norm_epsilon_ > 0.0f ) || !( rope_theta_ > 0.0f ) )
                 throw std::invalid_argument( "Qwen4VisionTowerConfig: the norms' epsilon and the rotary theta must be > 0" );
         }

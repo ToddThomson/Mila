@@ -73,7 +73,8 @@ namespace Mila::Tests::Deployment
 
             return std::tuple( deep, deep ? std::min( plan.prefillChunkRows(), kFullChunk ) : 0,
                 plan.contextLength(), plan.prefillChunkRows(), plan.speculativeDecode().has_value(),
-                plan.expertsOnDevice().value_or( 0 ), plan.kvCacheCompression() == KvCacheCompression::None );
+                plan.expertsOnDevice().value_or( 0 ), plan.kvCacheCompression() == KvCacheCompression::None,
+                plan.imageWeights() && plan.imageWeightsPlacement() == ImageWeightsPlacement::Device );
         }
 
         std::string describe( const std::optional<Plan>& plan )
@@ -81,10 +82,11 @@ namespace Mila::Tests::Deployment
             if ( !plan )
                 return "no plan";
 
-            return std::format( "context {}, chunk {}, {} cache, {}{}", plan->contextLength(), plan->prefillChunkRows(),
+            return std::format( "context {}, chunk {}, {} cache, {}{}{}", plan->contextLength(), plan->prefillChunkRows(),
                 plan->kvCacheCompression() == KvCacheCompression::FP8 ? "FP8" : "uncompressed",
                 plan->speculativeDecode() ? "draft model" : "no draft model",
-                plan->expertsOnDevice() ? std::format( ", {} experts a layer", *plan->expertsOnDevice() ) : std::string{} );
+                plan->expertsOnDevice() ? std::format( ", {} experts a layer", *plan->expertsOnDevice() ) : std::string{},
+                plan->imageWeights() ? std::format( ", image weights in {}", imageWeightsPlacementName( plan->imageWeightsPlacement() ) ) : std::string{} );
         }
 
         /// Plans every size, printing where the kind of plan changes and counting where it is worth less than a smaller size's.
@@ -94,7 +96,7 @@ namespace Mila::Tests::Deployment
             const auto kindOf = []( const std::optional<Plan>& plan )
             {
                 return plan ? std::tuple( plan->contextLength() >= kAgenticContextLength, plan->prefillChunkRows(), plan->kvCacheCompression() == KvCacheCompression::FP8,
-                    plan->speculativeDecode().has_value() ) : std::tuple( false, dim_t{ 0 }, false, false );
+                    plan->speculativeDecode().has_value(), plan->imageWeightsPlacement() ) : std::tuple( false, dim_t{ 0 }, false, false, ImageWeightsPlacement::Device );
             };
 
             std::optional<Plan> smaller;
@@ -151,11 +153,16 @@ namespace Mila::Tests::Deployment
             };
         }
 
-        static Choose qwen4()
+        static Choose qwen4( bool reads_images = false )
         {
-            return []( DeviceReadings& readings )
+            return [reads_images]( DeviceReadings& readings )
             {
-                return chooseDeployment( Request{}.withAllowedDevices( Device::Cuda( 0 ) ), [&]( const Request& asked )
+                Request request = Request{}.withAllowedDevices( Device::Cuda( 0 ) );
+
+                if ( reads_images )
+                    request.withImageWeights( qwen4ImageWeights() );
+
+                return chooseDeployment( request, [&]( const Request& asked )
                     {
                         return Qwen4Model<DeviceType::Cuda, TensorDataType::BF16>::planDeployment( qwen4Weights(),
                             Serialization::PackageFiles::besideWeights( qwen4Weights() ), asked, readings );
@@ -176,6 +183,11 @@ namespace Mila::Tests::Deployment
         static fs::path qwen4Weights()
         {
             return hubFile( "qwen4-35b-a3b-q4_0-q8_0", "qwen4_35b_a3b_q4_0-q8_0.safetensors" );
+        }
+
+        static fs::path qwen4ImageWeights()
+        {
+            return fs::path( TEST_DATA_DIR ) / "Models" / "Qwen4" / "qwen4_35b_a3b" / "qwen4_35b_a3b_image_bf16.safetensors";
         }
 
         static fs::path qwen4DraftHead()
@@ -217,6 +229,72 @@ namespace Mila::Tests::Deployment
             GTEST_SKIP() << "Not present: " << qwen4Weights().string();
 
         expectNoLessWithMoreMemory( kLittleHostMemory, qwen4() );
+    }
+
+    TEST_F( DeploymentPlannerDeviceSizesCudaTests, Qwen4_35B_A3B_WithImages_MoreMemoryPlansNoLess )
+    {
+        if ( !fs::exists( qwen4Weights() ) || !fs::exists( qwen4DraftHead() ) || !fs::exists( qwen4ImageWeights() ) )
+            GTEST_SKIP() << "Not present: " << qwen4Weights().string() << " or " << qwen4ImageWeights().string();
+
+        expectNoLessWithMoreMemory( 0, qwen4( true ), 2 * kStepMiB );
+    }
+
+    // Deployment.md 2.2: the tower computes in the blocks' workspace, so reading images costs a plan what that is short of the
+    // tower's 239 MiB. That is nothing from a chunk of 2,048 rows, and at the shortest chunks nearly all of it, so a device
+    // always plans at least what one with 256 MiB less plans for text alone. Every plan with images reads a normal one.
+    TEST_F( DeploymentPlannerDeviceSizesCudaTests, Qwen4_35B_A3B_ImagesCostOnlyWhatTheWorkspaceIsShort )
+    {
+        if ( !fs::exists( qwen4Weights() ) || !fs::exists( qwen4DraftHead() ) || !fs::exists( qwen4ImageWeights() ) )
+            GTEST_SKIP() << "Not present: " << qwen4Weights().string() << " or " << qwen4ImageWeights().string();
+
+        int same = 0;
+        int compared = 0;
+
+        for ( std::size_t free_mib = kLeastFreeMiB; free_mib <= kMostFreeMiB; free_mib += 4 * kStepMiB )
+        {
+            SCOPED_TRACE( std::format( "{} MiB free", free_mib ) );
+            DeviceReadings readings = readingsOf( free_mib * kMiB, 0 );
+            DeviceReadings less = readingsOf( ( free_mib - 256 ) * kMiB, 0 );
+            const std::optional<Plan> images = qwen4( true )( readings ).plan;
+            const std::optional<Plan> text = qwen4()( readings ).plan;
+            const std::optional<Plan> text_with_less = qwen4()( less ).plan;
+
+            if ( images )
+                EXPECT_EQ( images->largestImageTokens(), Mila::Dnn::Qwen4::kNormalImageTokens );
+
+            if ( text_with_less )
+            {
+                ASSERT_TRUE( images.has_value() );
+                EXPECT_GE( worthOf( *images ), worthOf( *text_with_less ) ) << describe( images ) << "; " << describe( text_with_less );
+            }
+
+            if ( !text )
+                continue;
+
+            ++compared;
+
+            if ( text->prefillChunkRows() >= 2048 )
+            {
+                ASSERT_TRUE( images.has_value() );
+                EXPECT_EQ( images->contextLength(), text->contextLength() );
+                EXPECT_EQ( images->prefillChunkRows(), text->prefillChunkRows() );
+                EXPECT_EQ( images->kvCacheCompression(), text->kvCacheCompression() );
+                EXPECT_EQ( images->speculativeDecode().has_value(), text->speculativeDecode().has_value() );
+
+                // The table of patch positions, one allocation of 2 MiB, is the tower's own.
+                EXPECT_GE( images->expertsOnDevice().value_or( 0 ), text->expertsOnDevice().value_or( 0 ) - 1 );
+            }
+
+            if ( images && images->contextLength() == text->contextLength() && images->prefillChunkRows() == text->prefillChunkRows()
+                && images->expertsOnDevice() == text->expertsOnDevice() && images->kvCacheCompression() == text->kvCacheCompression()
+                && images->speculativeDecode().has_value() == text->speculativeDecode().has_value() )
+                ++same;
+            else
+                std::cout << std::format( "[sizes] {:>6} MiB free: {}; for text alone {}\n", free_mib, describe( images ), describe( text ) );
+        }
+
+        std::cout << std::format( "[sizes] the same plan with images as without at {} of {} sizes\n", same, compared );
+        EXPECT_GT( compared, 0 );
     }
 
     // By hand, one at a time or side by side: about a minute each.

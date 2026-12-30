@@ -493,16 +493,14 @@ namespace Mila::Deployment
 
         return onDeviceType<std::expected<Plans, Refusal>>( *device_type, [&]<DeviceType TDeviceType>()
             {
-                // Its image weights are not here to be priced, so their size is left free for them.
+                // With its image weights, as withPackageImages() has them once it is installed: their header prices them.
                 Request asked = request;
 
-                if ( !request.isTextAlone() && isSupportedModality( published.manifest()->architecture, kImageModality, TDeviceType ) )
+                if ( !request.getImageWeights() && !request.isTextAlone()
+                    && isSupportedModality( published.manifest()->architecture, kImageModality, TDeviceType ) )
                 {
-                    for ( const auto& file : published.manifest()->files )
-                    {
-                        if ( file.role == kImageRole )
-                            asked.withHeadroom( asked.getHeadroom() + static_cast<std::size_t>( file.bytes ) );
-                    }
+                    if ( const auto image_header = published.imageWeightsHeader( hub, store ) )
+                        asked.withImageWeights( *image_header );
                 }
 
                 return planWeightsAt<TDeviceType>( published.manifest()->architecture, header, files, asked );

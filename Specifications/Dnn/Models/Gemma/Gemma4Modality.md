@@ -129,7 +129,7 @@ Working memory is a patch's values in attention, five of 1,152 at 2 bytes: the r
 so it takes a quarter of them at a time and fits under attention's five. That costs no time (*measured* 2026-12-29: 104 ms on the RTX 5060 Ti at 260 tokens, 106 all at once), and the output is as near HuggingFace's.
 
 **With the tower whole on the device a 16 GB card does not hold a conversation** (*planned* 2026-12-29, RTX 5060 Ti): the image weights add 1,125 MiB, a context of 512 tokens fits, and
-1,024 is 87 MB too large. So the published package gets its image file only when the tower can wait in host memory and run in the decoder's workspace.
+1,024 is 87 MB too large. So the published package gets its image file only when the tower can wait in host memory and run in the decoder's workspace, as Qwen 4's does (`CudaWeightStaging`, `../Qwen4/Qwen4-MoE.md` 2.1).
 
 **The copy for one picture**, where the weights wait in host memory: about 48 ms on the RTX 5060 Ti and 176 ms on the RTX 4070, at
 their measured 24 and 6.5 GB/s (`../../../Deployment/LayerSplit.md` 2). With two slots most of it is hidden behind the computing: a 280-token picture takes 4 ms more than

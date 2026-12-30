@@ -106,15 +106,16 @@ model's figures (*arithmetic*):
 | | Bytes |
 |---|---|
 | Whole on the device, BF16 | 893 MB, the room of 12 experts a layer |
-| A block at a time, two slots | 61 MB, less than one expert a layer |
-| Working memory, a picture of 4,096 tokens (16,384 patches) | 205 MB, its tokens' 17 MB among them (*measured* 2026-12-29) |
+| A block at a time, two slots | 61 MB; the merger alone is 61.4 MB, and lies over both after the last block |
+| Working memory, a picture of 4,096 tokens (16,384 patches) | 189 MB (*measured* 2026-12-30), its tokens where the merger's normed patches were |
 | Working memory, 16,384 tokens (65,536 patches) | about 822 MB |
 
-The copy for one picture, where the weights wait in host memory, is about 37 ms on the RTX 5060 Ti and 137 ms on the RTX 4070, nearly all of it hidden behind the computing. On the RTX 4070
-the experts pin almost all that Windows allows, so the tower waits in ordinary memory and passes through two pinned buffers of 61 MB together; the plan then keeps its context, chunk and experts (2.2 there).
+Where they wait in host memory, about 0.9 GB of ordinary memory holds them, and they pass through two pinned buffers of 61 MB together. The tower computes in the decoder's workspace, the same bits as from the card. So the plan has the context, chunk and
+experts of the plan for text alone: 144 experts a layer on the RTX 5060 Ti and 82 on the RTX 4070 at a context of 16,384, with pictures and without, where the whole tower on the card left 128 and 67. A small picture takes longer to read, 87 ms for 57 at 280 tokens on the
+5060 Ti and 147 for 52 on the 4070, and a full screen about the same (*measured* 2026-12-30; the table is in 2.2 there).
 
 **How large a picture may be** is the plan's too. Every plan reads one of the normal size, *decided* as 4,096 tokens, a 2560 x 1440 screen whole. Beyond that it is to read up to the model's own limit, 16,384 tokens, where the working memory
-and the context leave room, which the plan says; *built* is the normal size alone, stated by the plan (`Plan::largestImageTokens`), until the workspace is shared. No smaller limit is written into the model. The time a picture takes grows with the
+and the context leave room, which the plan says; *built* is the normal size alone, stated by the plan (`Plan::largestImageTokens`). No smaller limit is written into the model. The time a picture takes grows with the
 square of its patches. The tower's 27 attentions alone take 0.86 s at 4,096 tokens and 13.3 s at 16,384 on the RTX 5060 Ti, 0.74 s and 11.2 s on the
 RTX 4070 (*measured* 2026-12-28, the operation by itself, `../Gemma/Gemma4Modality.md` 5.3). The whole tower, from an image in host memory to its tokens, takes 1.14 s for a full screen's
 3,600 tokens on the RTX 5060 Ti and 0.97 s on the RTX 4070, and 0.06 s and 0.05 s for 280 tokens (*measured* 2026-12-29, medians of five). On the 5060 Ti attention is 0.63 s of the screen and preparing the image on the host 0.09 s. The time to the first token is measured once the
@@ -151,9 +152,8 @@ nothing else has to be built first.
 
 1. The tower on CUDA, whole on the card, against HuggingFace. **Built 2026-12-29**, `Qwen4VisionTower`; Metal's is not, and it has not run on Linux.
 2. The decoder's three-part positions and a prompt with an image, **built 2026-12-29** on CUDA: `Qwen4Model` plans, loads and answers with the tower;
-   the plan states the largest picture, the chat protocol writes one, and Mila Assistant's session answers about it on Windows. Left: the image file in the published package, which waits for step 3, since the tower whole on the card takes experts;
-   the real model against HuggingFace token for token; a photograph.
-3. The shared workspace, and the tower a block at a time, for this model and Gemma's (`../../../Deployment/Deployment.md` 2.2).
+   the plan states the largest picture, the chat protocol writes one, and Mila Assistant's session answers about it on Windows. Left: the real model against HuggingFace token for token; a photograph.
+3. The shared workspace, and the tower a block at a time, for this model and Gemma's (`../../../Deployment/Deployment.md` 2.2). **Built 2026-12-30** for this model on CUDA, the planner choosing the place, and the package on the local hub carries the image file. Gemma's is next.
 4. The expert code both models share, and Gemma's split (`../Gemma/Gemma4Experts.md` 7).
 
 *Gate:* the shared attention's accuracy at 16,384 patches, **passed** on both cards 2026-12-29: at 160 x 90, 128 x 128 and 16,384 x 1 patches its mean error from the exact answer is no larger
@@ -167,7 +167,18 @@ HuggingFace's for that block.
 The real model, Q4_0 with Q8_0 dense layers and its draft head, was asked on both cards about a drawn harbour of 600 tokens: it names the boat, the lighthouse and the sun, says on which side the lighthouse stands, and says the other for the picture
 mirrored (`Qwen4Model.Image.Cuda.cpp`). At a context of 16,384 the first word comes after 0.75 s on the RTX 5060 Ti and 2.2 s on the RTX 4070, and the tower on the card takes the place of 16 of each layer's experts on the 5060 Ti, 128 in place of 144. One run each.
 With the prompt written by the chat protocol the 5060 Ti's first word comes after 0.58 s, and the next question reuses 673 of its 704 tokens. In Mila Assistant's session, at the context each card plans by itself, the 5060 Ti keeps 262,144 tokens with the
-tower as without it, and the RTX 4070 keeps 208,896 in place of 262,144, which step 3 is to give back (*measured* 2026-12-29, one run each).
+tower as without it, and the RTX 4070 kept 208,896 in place of 262,144 (*measured* 2026-12-29, one run each).
+
+With the tower in host memory (*measured* 2026-12-30, the deployment the library chooses on each card, one load each), text is the same 128 tokens with pictures ready as without, before a picture and after one:
+
+| | RTX 5060 Ti: text alone, with pictures | RTX 4070 |
+|---|---|---|
+| Context, chunk | 262,144, 4,096, both | 262,144, 2,048, both |
+| Experts a layer | 103, 102 | 63, 63 |
+| Pinned memory | 12,153, 12,280 MiB | 14,585, 14,643 MiB |
+| Load | 6.7, 7.3 s | 7.3, 8.1 s |
+| Tokens a second, the same question asked again | 117, 116 | 72, 72 |
+| First word of a reply about a picture of 600 tokens | 0.61 s | 2.3 s |
 
 **Replies that say no picture came** (*measured* 2026-12-29, RTX 5060 Ti, default sampling, one drawn harbour and *And here is a picture. Name one thing in it.*, the same sampler seeds in each setup, one thing changed in each). Mila Assistant writes a call to
 `where_and_when` and its result after every message, so a reply begins after a tool's result. The reasoning then looks for the picture there (*There's no image in the tool results*), often after naming what the picture shows:

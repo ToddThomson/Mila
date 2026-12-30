@@ -69,3 +69,23 @@ Loading the 35B once always worked. Loading it five times in one program, on the
 It looked like memory not returned in time, and it was not: every byte was back before the next load began. The totals were never over either. What Windows' own log showed was smaller than anyone was looking for, a piece of page table 4 KiB long with nowhere to go, and Windows tidying the card for seven thousandths of a second to make room. The load never came back from it.
 
 Playing Mila's allocations back with none of Mila in the program failed the same way in nineteen seconds, which turned a twenty-minute wait into something that could be asked questions. Large blocks passed. Small ones failed. Mila had had the answer since October, one allocation for each layer's weights, decided for Qwen 3.8 to save memory. Qwen 4's layers were written two months later and nobody told them.
+
+## 2026-12-30: two tenants in one room
+
+The tower worked, and it cost the model sixteen experts a layer. Its 893 MB sat on the card all day for the sake of the second in which somebody shows it a picture.
+
+The plan had been on paper for two days. The decoder has a workspace, 728 MB at its largest chunk, and it is idle at the moment a picture arrives, because the picture has to be read before the prompt can be. So the tower may compute there, and its
+weights may wait in ordinary memory and come in two layers at a time, one arriving while the other works.
+
+Two things on that paper were wrong, and both only showed when somebody added up the parts. The figure of 61 MB for the weights was two layers. But the last part of the tower, the one that joins four patches into a token, is as large as two layers by itself. It now lies
+over both slots when the last layer is done with them. And the tower's answer could not stay where the tower wrote it, since the decoder moves back in at once and a picture may run over from one chunk into the next. It is copied out to ordinary memory first.
+
+Nothing about how a layer keeps its weights is written down twice. At the load each part goes into its place on the card the way it always has, and what is then found there is copied back. Whatever a layer did to its weights on the way in is in the copy.
+
+The test that matters compares bits. Five pictures, from one token to a full screen, are read with the weights on the card and again with the weights in the computer, twice over, with the shared room filled with rubbish in between. Every bit is the same, on both cards.
+
+What it costs is an honest delay on small pictures. The copy is 893 MB whether the picture is large or small. Behind a full screen's second of computing it disappears. A picture of 280 tokens takes 87 milliseconds in place of 57 on the one card, and 147 in place of 52 on the other, whose link to the computer is
+narrower. The first word of a reply still comes sooner than before or about as soon, because the experts that came back save more than the copy takes.
+
+The planner now has the choice, and makes it last of all: the weights go on the card only where nothing else would be smaller for it. That is from about 26 GB free. A last guess of ours fell there too, that a picture costs a plan next to nothing on any card. On one with under 7 GB free, the decoder's workspace is smaller than
+the tower's, and the difference is paid.

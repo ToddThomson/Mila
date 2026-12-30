@@ -75,13 +75,13 @@ and the inference server each answer about an attached image, and refuse one by 
 `in progress` · `gemma` · `mila-src`
 
 On CUDA the model reads a picture through its tower as HuggingFace does, with the tower's 1.15 GB whole on the card, which on a 16 GB one leaves a context
-of 512 tokens. Left: the decoder's workspace and the tower's as one block, the tower's weights in host memory passing through it a layer at a time, and the planner's choice, for
-this tower and Qwen 4's; then the image file in the published package; Metal's attention and pooling; and a run on Linux.
+of 512 tokens. Left: the decoder's workspace and the tower's as one block, the tower's weights in host memory passing through it a layer at a time, and the planner's choice, as Qwen 4's tower
+has them; then the image file in the published package; Metal's attention and pooling; and a run on Linux.
 
 Gate: tower parity against HuggingFace, then an image prompt token for token, at a context the plan states, the same with the tower in
 either place; and on made-up devices of 12 to 48 GB, more memory never plans less.
 
-**Next:** the shared workspace and a tower a layer at a time, for both models; then the 26B-A4B's experts, the entry below.
+**Next:** the shared workspace and the tower a layer at a time, as Qwen 4's; then the 26B-A4B's experts, the entry below.
 The rule is decided, `Specifications/Deployment/Deployment.md` 2.2: loaded ready for images, and a tower in host memory runs in the decoder's prefill workspace.
 
 `Specifications/Dnn/Models/Gemma/Gemma4Modality.md` section 4
@@ -210,12 +210,12 @@ conversation of several turns and complete a tool call; the window on Linux is s
 
 `Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md` section 8
 
-#### Qwen 4 35B-A3B answers about a picture on Windows alone, and no package carries its tower
+#### Qwen 4 35B-A3B answers about a picture on Windows alone
 
 `in progress` · `qwen` · `moe` · `mila-src` · `apps`
 
-The model accepts images, and on Windows with CUDA it answers about one in Mila Assistant when its package carries the tower's weights. The plan states the largest picture it reads, 4,096 tokens.
-Left: the image file in the published package, once a tower in host memory gives the experts their room back; larger pictures, up to the model's 16,384 tokens; Chat and the inference server, once their decoder is contained; the real model
+The model accepts images, and on Windows with CUDA it answers about one in Mila Assistant, from the package on the local hub, with the plan of text alone. The plan states the largest picture it reads, 4,096 tokens.
+Left: larger pictures, up to the model's 16,384 tokens; Chat and the inference server, once their decoder is contained; the real model
 against HuggingFace token for token, and a photograph; the tower, exact GELU and the three-part positions on Metal; and a run on Linux.
 
 Gate: tower parity against HuggingFace, then an image prompt token for token, at a context the plan states; Mila Assistant, Chat

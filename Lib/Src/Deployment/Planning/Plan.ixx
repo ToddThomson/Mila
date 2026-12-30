@@ -12,6 +12,7 @@ export module Deployment.Plan;
 import std;
 import Dnn.Component;
 import Dnn.LanguageModelConfig;
+import Dnn.ImageWeightsPlacement;
 import Dnn.RuntimeMode;
 import Dnn.TensorTypes;
 import Deployment.DeviceReading;
@@ -168,6 +169,12 @@ namespace Mila::Deployment
             return largest_image_tokens_;
         }
 
+        /// Where the image weights wait between images. Nothing where the plan has none.
+        [[nodiscard]] ImageWeightsPlacement imageWeightsPlacement() const noexcept
+        {
+            return image_weights_placement_;
+        }
+
         /**
          * @brief Routed experts each layer holds in device memory, the rest in pinned host memory; empty for a model
          *        that holds every expert on the device (Dnn/Models/Qwen4/Qwen4-MoE.md 8, phase F step 1).
@@ -210,6 +217,15 @@ namespace Mila::Deployment
         {
             Plan plan = *this;
             plan.largest_image_tokens_ = tokens;
+
+            return plan;
+        }
+
+        /// This plan, its image weights waiting at @p placement, which its footprint was priced with.
+        [[nodiscard]] Plan withImageWeightsPlacement( ImageWeightsPlacement placement ) const
+        {
+            Plan plan = *this;
+            plan.image_weights_placement_ = placement;
 
             return plan;
         }
@@ -343,6 +359,7 @@ namespace Mila::Deployment
         std::optional<SpeculativeDecode> speculative_decode_;
         std::optional<std::filesystem::path> image_weights_;
         dim_t largest_image_tokens_{ 0 };
+        ImageWeightsPlacement image_weights_placement_{ ImageWeightsPlacement::Device };
         std::optional<dim_t> experts_on_device_;
         std::vector<std::size_t> pinned_host_blocks_;
     };

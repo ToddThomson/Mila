@@ -57,7 +57,16 @@ namespace Mila::Distribution
          */
         [[nodiscard]] std::filesystem::path weightsHeader( const IModelHub& hub, const ModelStore& store ) const;
 
+        /**
+         * @brief The start of its image weights, read and kept as weightsHeader() does; nothing where it carries none.
+         *
+         * @throws std::runtime_error as weightsHeader() does.
+         */
+        [[nodiscard]] std::optional<std::filesystem::path> imageWeightsHeader( const IModelHub& hub, const ModelStore& store ) const;
+
     private:
+
+        [[nodiscard]] std::filesystem::path headerOf( const ModelFile& file, const IModelHub& hub, const ModelStore& store ) const;
 
         ModelCoordinate coordinate_;
         std::optional<ModelManifest> manifest_;

@@ -46,6 +46,7 @@ import Dnn.GenerationPause;
 import Dnn.ModelState;
 import Dnn.PromptPrefixReuse;
 import Dnn.DecodedImage;
+import Dnn.ImageWeightsPlacement;
 import Dnn.PreparedImage;
 import Dnn.PlacedImage;
 import Compute.Device;
@@ -928,14 +929,16 @@ namespace Mila::Dnn
                 const MemoryStats footprint = footprintWith( count );
                 const std::vector<std::size_t> experts_in_host = network.hostExpertBlocks();
 
-                // What the footprint holds in host memory besides the experts: the token table, and the n-gram rows on
-                // their way from the file, a few small buffers counted as one.
+                // What the footprint holds in host memory besides the experts: the token table, the n-gram rows on their way
+                // from the file, a few small buffers counted as one, and the buffers the image weights pass through.
                 const std::size_t token_table = footprint.host_parameter_bytes
                     - std::reduce( experts_in_host.begin(), experts_in_host.end(), std::size_t{ 0 } );
 
                 std::vector<std::size_t> pinned{ token_table };
                 pinned.insert( pinned.end(), experts_in_host.begin(), experts_in_host.end() );
-                pinned.push_back( footprint.host_state_bytes );
+                const std::vector<std::size_t> images = network.hostImageBlocks( context );
+                pinned.push_back( footprint.host_state_bytes - std::reduce( images.begin(), images.end(), std::size_t{ 0 } ) );
+                pinned.insert( pinned.end(), images.begin(), images.end() );
                 pinned.insert( pinned.end(), 2, load_staging / 2 );
                 std::erase( pinned, std::size_t{ 0 } );
 
@@ -1086,11 +1089,12 @@ namespace Mila::Dnn
          * checked by a multi-token decode, so a head raises the network's decode tokens to the draft and the token before.
          *
          * @param largest_image_tokens The most positions of a prompt a picture takes, which the tower's working memory is for.
+         * @param placement            Where the tower's weights wait between pictures.
          */
         template<typename TNetwork>
         static std::unique_ptr<TNetwork> constructNetwork( std::string_view caller, const std::string& name, const Qwen4Config& config,
             DeviceId device_id, const std::optional<SpeculativeDecode>& speculative_decode,
-            const std::optional<std::filesystem::path>& image_weights, dim_t largest_image_tokens )
+            const std::optional<std::filesystem::path>& image_weights, dim_t largest_image_tokens, ImageWeightsPlacement placement )
         {
             auto network = constructDecoder<TNetwork>( caller, name, config, device_id, speculative_decode );
 
@@ -1105,7 +1109,7 @@ namespace Mila::Dnn
             else
             {
                 network->addVisionTower( Qwen4VisionTowerConfig::fromMetadata( WeightsReader( *image_weights ).getWeightsMetadata() )
-                    .withMaxTokens( largest_image_tokens ) );
+                    .withMaxTokens( largest_image_tokens ), placement );
 
                 return network;
             }
@@ -1135,12 +1139,39 @@ namespace Mila::Dnn
             }
         }
 
+        /// The better of the plans with the image weights in either place, where the request leaves that open.
         template<typename TNetwork>
         static std::expected<Deployment::Plan, DeviceShortfall> planImpl(
             const std::filesystem::path& path,
-            const Deployment::Request& requested,
+            const Deployment::Request& request,
             DeviceId device_id,
             DeviceReadings& readings )
+        {
+            const auto planAt = [&]( ImageWeightsPlacement placement )
+                {
+                    return planWithImageWeightsAt<TNetwork>( path, request, device_id, readings, placement );
+                };
+
+            if ( !request.getImageWeights() || request.getImageWeightsPlacement() || !TNetwork::kImageWeightsWaitInHost )
+                return planAt( request.getImageWeightsPlacement().value_or( ImageWeightsPlacement::Device ) );
+
+            // Host memory first: where neither fits, its refusal says the least that would.
+            auto in_host = planAt( ImageWeightsPlacement::Host );
+            auto on_device = planAt( ImageWeightsPlacement::Device );
+
+            if ( on_device && ( !in_host || Deployment::PlanMerit::of( *on_device ) > Deployment::PlanMerit::of( *in_host ) ) )
+                return on_device;
+
+            return in_host;
+        }
+
+        template<typename TNetwork>
+        static std::expected<Deployment::Plan, DeviceShortfall> planWithImageWeightsAt(
+            const std::filesystem::path& path,
+            const Deployment::Request& requested,
+            DeviceId device_id,
+            DeviceReadings& readings,
+            ImageWeightsPlacement placement )
         {
             const Deployment::Request request = withContextCeiling( requested );
             WeightsReader reader( path );
@@ -1156,7 +1187,7 @@ namespace Mila::Dnn
             // Construction commits no device memory, but creates the execution context, which holds some; the reading
             // is taken after it, as the load's build will find the device (Deployment.md 9).
             const auto constructed = constructNetwork<TNetwork>( "Qwen4Model::planDeployment", metadata.model_name, config, device_id,
-                request.getSpeculativeDecode(), request.getImageWeights(), Qwen4::kNormalImageTokens );
+                request.getSpeculativeDecode(), request.getImageWeights(), Qwen4::kNormalImageTokens, placement );
             TNetwork& network = *constructed;
 
             // The files are streamed one after the other.
@@ -1177,9 +1208,10 @@ namespace Mila::Dnn
             }
 
             const DeviceReading reading = readings.of( device_id );
-            const auto withImages = []( const Deployment::Plan& plan )
+            const auto withImages = [placement]( const Deployment::Plan& plan )
             {
-                return plan.withLargestImageTokens( plan.imageWeights() ? Qwen4::kNormalImageTokens : 0 );
+                return plan.withLargestImageTokens( plan.imageWeights() ? Qwen4::kNormalImageTokens : 0 )
+                    .withImageWeightsPlacement( placement );
             };
 
             if constexpr ( kSplitsExperts<TNetwork> )
@@ -1238,7 +1270,7 @@ namespace Mila::Dnn
             requireContextFits( "Qwen4Model::load", plan.contextLength(), config );
 
             auto network = constructNetwork<TNetwork>( "Qwen4Model::load", metadata.model_name, config, plan.device(),
-                plan.speculativeDecode(), plan.imageWeights(), plan.largestImageTokens() );
+                plan.speculativeDecode(), plan.imageWeights(), plan.largestImageTokens(), plan.imageWeightsPlacement() );
 
             if ( plan.expertsOnDevice() )
             {

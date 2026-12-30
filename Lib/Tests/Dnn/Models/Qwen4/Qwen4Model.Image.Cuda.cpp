@@ -15,6 +15,7 @@
 #include <format>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <ranges>
 #include <span>
 #include <string>
@@ -28,6 +29,7 @@ namespace Mila::Tests::Dnn::Models::Qwen4Images
     using namespace Mila::Dnn;
     using namespace Mila::Dnn::Compute;
     using namespace Mila::Deployment;
+    using namespace Mila::Distribution;
 
     namespace
     {
@@ -189,10 +191,21 @@ namespace Mila::Tests::Dnn::Models::Qwen4Images
         EXPECT_EQ( text_only->best().largestImageTokens(), 0 );
         EXPECT_EQ( planned->best().largestImageTokens(), Mila::Dnn::Qwen4::kNormalImageTokens );
 
-        std::cout << std::format( "chunk {}, experts on the device {} of 256 a layer, {} without the tower\n", planned->best().prefillChunkRows(),
-            planned->best().expertsOnDevice().value_or( -1 ), text_only->best().expertsOnDevice().value_or( -1 ) );
+        std::cout << std::format( "chunk {}, experts on the device {} of 256 a layer, {} without the tower, whose weights are in {}\n",
+            planned->best().prefillChunkRows(), planned->best().expertsOnDevice().value_or( -1 ),
+            text_only->best().expertsOnDevice().value_or( -1 ), imageWeightsPlacementName( planned->best().imageWeightsPlacement() ) );
+
+        // On a card that does not hold every expert, the pictures cost the text nothing.
+        if ( text_only->best().expertsOnDevice() < 256 )
+        {
+            EXPECT_EQ( planned->best().imageWeightsPlacement(), ImageWeightsPlacement::Host );
+            EXPECT_EQ( planned->best().prefillChunkRows(), text_only->best().prefillChunkRows() );
+            EXPECT_EQ( planned->best().expertsOnDevice(), text_only->best().expertsOnDevice() );
+        }
 
         auto model = ModelType::load( weightsPath(), planned->best() );
+        EXPECT_EQ( model->getMemoryStats().totalDeviceBytes(), planned->best().footprint().totalDeviceBytes() );
+        EXPECT_EQ( model->getMemoryStats().totalHostBytes(), planned->best().footprint().totalHostBytes() );
         ASSERT_TRUE( model->readsImages() );
 
         const DecodedImage file = Mila::Agents::decodeImage( Mila::Agents::openImage( picturePath() ) );
@@ -239,5 +252,131 @@ namespace Mila::Tests::Dnn::Models::Qwen4Images
         GenerateParams params;
         params.max_new_tokens = 4;
         EXPECT_THROW( (void)model->generate( prompt, []( std::int32_t ) {}, params ), std::invalid_argument ) << "image tokens and no image";
+    }
+
+    // Deployment.md 2.2: before it is installed, the package in Data/Hub is planned from its files' headers alone as it is
+    // from the files, its pictures among them.
+    TEST_F( Qwen4ModelImageCudaTests, APublishedPackageIsPlannedWithItsPictures )
+    {
+        const auto published = PublishedModel::list( LocalDirectoryHub( packageDirectory().parent_path() ), "mila-llm" );
+        const auto model = std::ranges::find( published, "qwen4-35b-a3b-q4_0-q8_0", &PublishedModel::name );
+        ASSERT_NE( model, published.end() );
+        ASSERT_TRUE( model->manifest().has_value() );
+
+        if ( model->manifest()->file( kImageRole ) == nullptr )
+            GTEST_SKIP() << "The package carries no image weights.";
+
+        const fs::path store = fs::path( ::testing::TempDir() ) / "mila-published-pictures";
+        fs::remove_all( store );
+
+        // The whole device, so that both plans are made against the same memory.
+        Request asked;
+        asked.withAllowedDevices( Device::Cuda( 0 ) ).withWholeDeviceMemory().withKvCacheCompression( KvCacheCompression::FP8 );
+
+        const auto from_headers = ModelHandle::planFor( *model, asked, LocalDirectoryHub( packageDirectory().parent_path() ), ModelStore( store ) );
+        const auto from_files = ModelType::planDeployment( weightsPath(), Request( asked ).withImageWeights( imageWeightsPath() ) );
+        ASSERT_TRUE( from_headers && from_files );
+
+        EXPECT_EQ( from_headers->best().largestImageTokens(), Mila::Dnn::Qwen4::kNormalImageTokens );
+        EXPECT_EQ( from_headers->best().imageWeightsPlacement(), from_files->best().imageWeightsPlacement() );
+        EXPECT_EQ( from_headers->best().contextLength(), from_files->best().contextLength() );
+        EXPECT_EQ( from_headers->best().prefillChunkRows(), from_files->best().prefillChunkRows() );
+        EXPECT_EQ( from_headers->best().expertsOnDevice(), from_files->best().expertsOnDevice() );
+
+        fs::remove_all( store );
+    }
+
+    // Deployment.md 2.2: a model loaded ready for pictures writes what one loaded for text alone writes, as the library chooses
+    // to deploy each on this card, before it has read a picture and after. The rates are reported, not judged.
+    TEST_F( Qwen4ModelImageCudaTests, TextIsWrittenAsWithoutTheTower )
+    {
+        const SpeculativeDecode draft = *request().getSpeculativeDecode();
+        const auto choose = [&]( Request asked )
+            {
+                asked.withAllowedDevices( Device::Cuda( 0 ) );
+
+                return chooseDeployment( asked, []( const Request& each ) { return ModelType::planDeployment( weightsPath(), each ); }, {}, draft );
+            };
+
+        const std::string question = "Explain in a short paragraph how a lighthouse helps a ship find its way at night.";
+        const std::vector<Conversation::Turn> history{ { Conversation::Role::User, question } };
+        Conversation::PromptOptions options;
+        options.template_variables[ "enable_thinking" ] = "false";
+        const Conversation::Prompt written = Mila::Dnn::Qwen4::Qwen4ChatProtocol{}.formatPrompt( history, options );
+        const std::vector<std::int32_t> prompt = tokenizer_->encodeSegments( written.text, written.segments );
+
+        const auto reply = [&]( ModelType& model, std::string_view when )
+            {
+                GenerateParams params;
+                params.max_new_tokens = 128;
+                params.reuse_kv_prefix = false;
+                params.sampling.temperature = 0.0f;
+
+                std::vector<std::int32_t> tokens;
+                std::chrono::steady_clock::time_point first;
+                const auto begun = std::chrono::steady_clock::now();
+                (void)model.generate( prompt, [&]( std::int32_t token )
+                    {
+                        if ( tokens.empty() )
+                            first = std::chrono::steady_clock::now();
+
+                        tokens.push_back( token );
+                    }, params );
+                const auto ended = std::chrono::steady_clock::now();
+
+                std::cout << std::format( "{}: first after {:.0f} ms, then {:.1f} tokens a second\n", when,
+                    std::chrono::duration<double, std::milli>( first - begun ).count(),
+                    static_cast<double>( tokens.size() - 1 ) / std::chrono::duration<double>( ended - first ).count() );
+
+                return tokens;
+            };
+
+        const auto describe = []( const Plan& plan )
+            {
+                return std::format( "context {}, chunk {}, {} experts a layer, {}, {} MiB pinned", plan.contextLength(), plan.prefillChunkRows(),
+                    plan.expertsOnDevice().value_or( -1 ), plan.speculativeDecode() ? "draft model" : "no draft model", plan.pinnedHostBytes() >> 20 );
+            };
+
+        std::vector<std::vector<std::int32_t>> alone;
+        std::optional<Plan> text_plan;
+
+        {
+            const ChosenDeployment chosen = choose( Request() );
+            ASSERT_TRUE( chosen.plan.has_value() ) << chosen.account;
+            text_plan = chosen.plan;
+            std::cout << "for text alone: " << describe( *text_plan ) << "\n";
+
+            const auto begun = std::chrono::steady_clock::now();
+            auto model = ModelType::load( weightsPath(), *text_plan );
+            std::cout << std::format( "loaded in {:.1f} s\n", std::chrono::duration<double>( std::chrono::steady_clock::now() - begun ).count() );
+
+            for ( int run = 0; run < 2; ++run )
+                alone.push_back( reply( *model, "for text alone" ) );
+        }
+
+        const ChosenDeployment chosen = choose( Request().withImageWeights( imageWeightsPath() ) );
+        ASSERT_TRUE( chosen.plan.has_value() ) << chosen.account;
+        const Plan& planned = *chosen.plan;
+        std::cout << "with pictures: " << describe( planned ) << ", image weights in "
+            << imageWeightsPlacementName( planned.imageWeightsPlacement() ) << "\n";
+
+        // At a shorter chunk the workspace is smaller than what the tower computes in, and the difference is paid.
+        if ( text_plan->prefillChunkRows() >= 2048 )
+        {
+            EXPECT_EQ( planned.contextLength(), text_plan->contextLength() );
+            EXPECT_EQ( planned.prefillChunkRows(), text_plan->prefillChunkRows() );
+            EXPECT_EQ( planned.speculativeDecode().has_value(), text_plan->speculativeDecode().has_value() );
+        }
+
+        const auto begun = std::chrono::steady_clock::now();
+        auto model = ModelType::load( weightsPath(), planned );
+        std::cout << std::format( "loaded in {:.1f} s\n", std::chrono::duration<double>( std::chrono::steady_clock::now() - begun ).count() );
+
+        EXPECT_EQ( reply( *model, "with pictures" ), alone[ 0 ] );
+        EXPECT_EQ( reply( *model, "with pictures" ), alone[ 1 ] );
+
+        const DecodedImage file = Mila::Agents::decodeImage( Mila::Agents::openImage( picturePath() ) );
+        EXPECT_TRUE( says( ask( *model, promptOf( *model, file, { "Describe this picture in one sentence." } ), model->prepareImage( file ) ), "sail" ) );
+        EXPECT_EQ( reply( *model, "after a picture" ), alone[ 1 ] );
     }
 }

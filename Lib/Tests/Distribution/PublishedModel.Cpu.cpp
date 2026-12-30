@@ -211,6 +211,33 @@ namespace Mila::Tests::Distribution
         EXPECT_EQ( hub.part_reads, 2 ) << "a header already read is not read again";
     }
 
+    TEST( PublishedModel, ReadsTheStartOfItsImageWeightsWhereItCarriesThem )
+    {
+        ScratchDirectory scratch;
+        MemoryHub hub;
+        hub.weights = weightsBytes( scratch.path() );
+
+        const ModelStore store( scratch.path() / "store" );
+        const ModelCoordinate coordinate{ "owner", "gemma-tiny", "abc123" };
+        ModelManifest manifest = parseModelManifest( manifestFor( "gemma-tiny", "gemma", hub.weights ), "test" );
+
+        EXPECT_FALSE( PublishedModel( coordinate, manifest ).imageWeightsHeader( hub, store ).has_value() );
+        EXPECT_EQ( hub.part_reads, 0 );
+
+        ModelFile images = *manifest.file( kWeightsRole );
+        images.role = kImageRole;
+        images.path = "image.safetensors";
+        images.sha256 = std::string( 64, 'a' );
+        manifest.files.push_back( images );
+
+        const PublishedModel model( coordinate, manifest );
+        const auto header = model.imageWeightsHeader( hub, store );
+
+        ASSERT_TRUE( header.has_value() );
+        EXPECT_NE( *header, model.weightsHeader( hub, store ) );
+        EXPECT_TRUE( WeightsReader( *header ).holdsHeaderOnly() );
+    }
+
     TEST( PublishedModel, RefusesWeightsThatDoNotBeginWithAHeader )
     {
         ScratchDirectory scratch;

@@ -7,6 +7,7 @@ export module Deployment.PlanMerit;
 
 import std;
 import Dnn.Component;
+import Dnn.ImageWeightsPlacement;
 import Dnn.KvCacheCompression;
 import Dnn.TensorTypes;
 import Deployment.Plan;
@@ -50,6 +51,10 @@ namespace Mila::Deployment
 
         bool uncompressed_cache{ false };
 
+        /// Last, so that the image weights are on the device only where nothing else has less for it: they save tens of
+        /// milliseconds an image there. False for a plan without them.
+        bool image_weights_on_device{ false };
+
         auto operator<=>( const PlanMerit& ) const = default;
 
         /// What a context and its chunk give, before the rest is decided.
@@ -71,6 +76,8 @@ namespace Mila::Deployment
             merit.drafts = plan.speculativeDecode().has_value();
             merit.experts_on_device = plan.expertsOnDevice().value_or( 0 );
             merit.uncompressed_cache = plan.kvCacheCompression() == KvCacheCompression::None;
+            merit.image_weights_on_device =
+                plan.imageWeights().has_value() && plan.imageWeightsPlacement() == ImageWeightsPlacement::Device;
 
             return merit;
         }

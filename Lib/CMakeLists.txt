@@ -682,6 +682,7 @@ PUBLIC
         "Src/Dnn/Quantization/Weight/Packing/Int8Packing.ixx"
         "Src/Dnn/Core/Models/WeightQuantization.ixx"
         "Src/Dnn/Core/Models/KvCacheCompression.ixx"
+        "Src/Dnn/Core/Models/ImageWeightsPlacement.ixx"
         "Src/Dnn/Core/Models/LanguageModelConfig.ixx"
         
         "Src/Dnn/Core/Generation/SamplerBase.ixx"
@@ -830,6 +831,7 @@ if(MILA_HAS_CUDA)
             "Src/Dnn/Compute/Devices/Cuda/Optimizers/Kernels/CudaAdamW.cu"
             "Src/Dnn/Compute/Devices/Cuda/Kernels/DecodePosition.cu"
             "Src/Dnn/Compute/Devices/Cuda/Implementation/CudaPinnableHostMemory.cpp"
+            "Src/Dnn/Compute/Devices/Cuda/Implementation/CudaWeightStaging.cpp"
             "Src/Dnn/Compute/Devices/Cuda/Operations/Moe/Implementation/CudaExpertStaging.cpp"
             "Src/Dnn/Compute/Devices/Cuda/Operations/Moe/Implementation/CudaExpertTrader.cpp"
     )
@@ -916,6 +918,7 @@ if(MILA_HAS_CUDA)
             FILE_SET cuda_modules
                TYPE CXX_MODULES FILES
                 "Src/Dnn/Compute/Devices/Cuda/CudaDeviceTypeTraits.ixx"
+                "Src/Dnn/Compute/Devices/Cuda/CudaWeightStaging.ixx"
                 "Src/Dnn/Compute/Devices/Cuda/Helpers/CudaError.ixx"
                 "Src/Dnn/Compute/Devices/Cuda/Helpers/CudaHelpers.ixx"
                 "Src/Dnn/Compute/Devices/Cuda/Helpers/CudaBadAlloc.ixx"

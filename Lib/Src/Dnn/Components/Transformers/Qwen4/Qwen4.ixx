@@ -16,6 +16,7 @@ import Dnn.Components.Qwen4RotaryPositions;
 import Dnn.Components.Qwen4VisionTower;
 import Dnn.Components.Qwen4VisionTowerConfig;
 import Dnn.PlacedImage;
+import Dnn.ImageWeightsPlacement;
 import Dnn.Components.ITransformerBlock;
 
 import Dnn.Tensor;
@@ -139,6 +140,10 @@ namespace Mila::Dnn
 
         /// Where an image can be read: where the vision tower's operations and the table of rotary positions are, CUDA in BF16.
         static constexpr bool kImagesRun = TDeviceType == DeviceType::Cuda && TPrecision == TensorDataType::BF16;
+
+        /// Whether the vision tower's weights can wait in host memory: where images are read and memory is apart from the host's.
+        static constexpr bool kImageWeightsWaitInHost =
+            kImagesRun && requires { typename DeviceTypeTraits<TDeviceType>::weight_staging; };
 
         /// Whether a prefill can copy split banks' host experts to the device: Q4_0 on CUDA.
         static constexpr bool kStagesExperts = ExpertBankType::kStagesExperts;
@@ -799,10 +804,13 @@ namespace Mila::Dnn
          *
          * @param tower_config The tower's geometry, Qwen4VisionTowerConfig::fromMetadata() of its weights, and the most soft
          *                     tokens an image is given.
+         * @param placement    Where the tower's weights wait between images. In either place the tower computes in the
+         *                     blocks' workspace, which is idle whenever a chunk is embedded.
          * @throws std::logic_error      When built already, or a tower was added before.
          * @throws std::invalid_argument When the tower is another model's.
          */
-        void addVisionTower( const Qwen4VisionTowerConfig& tower_config ) requires ( kImagesRun )
+        void addVisionTower( const Qwen4VisionTowerConfig& tower_config,
+            ImageWeightsPlacement placement = ImageWeightsPlacement::Device ) requires ( kImagesRun )
         {
             if ( this->isBuilt() || vision_tower_ != nullptr )
                 throw std::logic_error( "Qwen4Transformer::addVisionTower: before build(), once" );
@@ -822,7 +830,7 @@ namespace Mila::Dnn
                     tower_config.getRowPairs(), tower_config.getColumnPairs(), config_.getRotaryDim() / 2 ) );
             }
 
-            vision_tower_ = std::make_shared<VisionTowerType>( this->getName() + ".vision_tower", tower_config );
+            vision_tower_ = std::make_shared<VisionTowerType>( this->getName() + ".vision_tower", tower_config, nullptr, placement );
 
             this->addComponent( vision_tower_ );
         }
@@ -929,6 +937,18 @@ namespace Mila::Dnn
 
             if ( draft_head_ )
                 draft_head_->experts()->placeOnDevice( firstRanked( config_.getNumLayers() ) );
+        }
+
+        /// The bytes of each allocation the vision tower pins, which build() makes last: none where its weights are on the device.
+        [[nodiscard]] std::vector<std::size_t> hostImageBlocks( [[maybe_unused]] const BuildContext& context ) const
+        {
+            if constexpr ( kImagesRun )
+            {
+                if ( vision_tower_ )
+                    return vision_tower_->pinnedHostBlocks( imageContext( context ) );
+            }
+
+            return {};
         }
 
         /// The bytes of each allocation that holds experts in host memory at the current placement, in the order build()
@@ -1101,7 +1121,7 @@ namespace Mila::Dnn
             {
                 if ( vision_tower_ )
                 {
-                    stats += vision_tower_->getRequiredMemory( imageContext( context ) );
+                    stats += vision_tower_->getRequiredMemory( imageContext( context ).withInstalledOutput( pooled ) );
                     stats.device_state_bytes +=
                         this->getExecutionContext()->rotaryPositionBytes( T, context.getAllocationGranularity() );
                 }
@@ -1124,7 +1144,7 @@ namespace Mila::Dnn
             stats.device_state_bytes += PromptChunksType::requiredBytes( B, chunk, config_.getStreamWidth(), granularity );
 
             if ( pooled )
-                stats.device_state_bytes += Qwen4BlockWorkspace<TDeviceType, TPrecision>::requiredBytes( configFor( T ), B, chunk, granularity );
+                stats.device_state_bytes += Qwen4BlockWorkspace<TDeviceType, TPrecision>::requiredBytes( configFor( T ), B, chunk, granularity, imageBlockBytes( context ) );
 
             if constexpr ( kStagesExperts )
             {
@@ -1240,7 +1260,7 @@ namespace Mila::Dnn
             if ( pooled )
             {
                 block_workspace_ = makeQwen4BlockWorkspace<TDeviceType, TPrecision>(
-                    configFor( T ), exec_context_->getDeviceId(), B, prefill_chunk_size_, n + ".block_ws." );
+                    configFor( T ), exec_context_->getDeviceId(), B, prefill_chunk_size_, n + ".block_ws.", imageBlockBytes( context ) );
             }
 
             if constexpr ( kStagesExperts )
@@ -1340,6 +1360,10 @@ namespace Mila::Dnn
                 if ( vision_tower_ )
                 {
                     const Qwen4VisionTowerConfig& tower = vision_tower_->getConfig();
+
+                    if ( pooled )
+                        vision_tower_->installBlock( block_workspace_.block );
+
                     vision_tower_->build( imageContext( context ) );
                     exec_context_->reserveRotaryPositions( T, tower.getRowPairs(), tower.getColumnPairs() );
                 }
@@ -1528,10 +1552,12 @@ namespace Mila::Dnn
         // When addDraftHead() added one; owned by the component tree as well.
         std::shared_ptr<DraftHeadType> draft_head_{ nullptr };
 
-        // When addVisionTower() added one, and the image whose soft tokens its output holds: the next chunk's too, when a
-        // chunk ended inside it.
+        // When addVisionTower() added one, and the last image it read with its soft tokens: the next chunk's too, when a chunk
+        // ended inside it. They are in host memory, since the blocks compute where the tower left them, and FP32 there, which
+        // holds every BF16 value exactly: a BF16 tensor is only ever in memory a device reads.
         std::shared_ptr<VisionTowerType> vision_tower_{ nullptr };
         std::optional<PreparedImage> embedded_image_;
+        std::optional<Tensor<TensorDataType::FP32, CpuMemoryResource>> soft_tokens_;
 
         void requireImagesRead( dim_t sequences ) const
         {
@@ -1576,19 +1602,31 @@ namespace Mila::Dnn
                     if ( !embedded_image_ || !( *embedded_image_ == placed.image ) )
                     {
                         embedded_image_.reset();
-                        soft_tokens_ptr_ = &vision_tower_->embed( placed.image );
+
+                        const TensorType& read = vision_tower_->embed( placed.image );
+                        soft_tokens_.emplace( Device::Cpu(), read.shape() );
+                        copy( read, *soft_tokens_, this->getExecutionContext() );
                         embedded_image_ = placed.image;
                     }
 
                     const shape_t rows{ 1, to - from, width };
                     auto target = embedded.view( rows, ( from - first ) * width );
-                    copy( soft_tokens_ptr_->view( rows, ( from - placed.position ) * width ), target, this->getExecutionContext() );
+                    copy( soft_tokens_->view( rows, ( from - placed.position ) * width ), target, this->getExecutionContext() );
                 }
             }
         }
 
-        // The tower's output, for embedded_image_.
-        TensorType* soft_tokens_ptr_{ nullptr };
+        /// The bytes the vision tower needs of the blocks' workspace, zero without one.
+        std::size_t imageBlockBytes( [[maybe_unused]] const BuildContext& context ) const
+        {
+            if constexpr ( kImagesRun )
+            {
+                if ( vision_tower_ )
+                    return vision_tower_->blockBytes( imageContext( context ) );
+            }
+
+            return 0;
+        }
 
         /// The context the vision tower is built and priced at: one image of the most tokens it is given.
         BuildContext imageContext( const BuildContext& context ) const requires ( kImagesRun )

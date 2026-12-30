@@ -14,6 +14,7 @@ import Compute.DeviceType;
 import Dnn.TensorDataType;
 import Compute.CudaDeviceMemoryResource;
 import Compute.CudaPinnedMemoryResource;
+import Compute.CudaWeightStaging;
 
 namespace Mila::Dnn::Compute
 {
@@ -35,6 +36,9 @@ namespace Mila::Dnn::Compute
         // through it is a direct DMA with no driver staging copy, and it stays readable
         // host-side for the serialization paths that need to look at the bytes.
         using host_staging_memory_resource = CudaPinnedMemoryResource;
+
+        // Copies weights that wait in ordinary host memory to the card a part at a time, where memory is apart from the host's.
+        using weight_staging = Cuda::CudaWeightStaging;
 
         // Every operation declares a backward pass here.
         static constexpr bool supports_training = true;

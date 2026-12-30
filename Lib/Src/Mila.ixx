@@ -113,6 +113,7 @@ export import Compute.MemoryResource;
 export import Compute.CpuMemoryResource;
 #ifdef MILA_HAS_CUDA
 export import Compute.CudaDeviceMemoryResource;
+export import Compute.CudaWeightStaging;
 export import Compute.CudaManagedMemoryResource;
 export import Compute.CudaPinnedMemoryResource;
 #endif
@@ -168,6 +169,7 @@ export import Dnn.Model;
 export import Dnn.SequenceLogLikelihood;
 export import Dnn.WeightQuantization;
 export import Dnn.KvCacheCompression;
+export import Dnn.ImageWeightsPlacement;
 export import Dnn.DecodedImage;
 export import Dnn.PreparedImage;
 export import Dnn.PlacedImage;

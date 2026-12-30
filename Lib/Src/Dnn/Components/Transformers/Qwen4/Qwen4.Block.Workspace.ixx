@@ -9,7 +9,6 @@ export module Dnn.Components.Qwen4BlockWorkspace;
 
 import std;
 import Dnn.Tensor;
-import Dnn.ITensor;
 import Dnn.TensorTypes;
 import Dnn.TensorDataType;
 import Dnn.TensorDataTypeTraits;
@@ -45,10 +44,13 @@ namespace Mila::Dnn
      * the next block's input and is alias-safe for the same reason as Qwen 3.8's: a block last reads its input at the
      * first residual's inject(), and only the second's inject() at block end writes `stream`.
      *
-     * Four groups of slots are never live together and lie over one another in one arena, as large as the largest: the
-     * attention mixer's with its indexer, the DeltaNet mixer's, the feed-forward's, and the per-layer embedding's, which
-     * runs before its block. What passes between them -- the residuals', and the mixer's output -- is in none of them,
-     * nor is the embedding's output, which is its own.
+     * Every slot is in one block of memory. Four groups of them are never live together and lie over one another, after
+     * the slots shared by all: the attention mixer's with its indexer, the DeltaNet mixer's, the feed-forward's, and the
+     * per-layer embedding's, which runs before its block. What passes between them -- the residuals', and the mixer's
+     * output -- is in none of them, nor is the embedding's output, which is its own.
+     *
+     * No slot holds anything between two passes, so the block is something else's to compute in there: a vision tower's,
+     * before the chunk that takes its image is embedded (Qwen4Transformer).
      *
      * slots() is the one list of slots. The allocation, the bytes a built workspace holds and the bytes one would take
      * are all read from it, so a slot cannot be allocated without being priced. A slot the config has no use for, an
@@ -131,7 +133,7 @@ namespace Mila::Dnn
         std::shared_ptr<TensorType> embedding_gated_normed; // ple.norm_conv out     [B, chunk, n * H]
         std::shared_ptr<TensorType> embedding_convolved;    // ple.conv out          [B, chunk, n * H]
 
-        std::shared_ptr<DeviceArena> overlay;               // the four groups' memory
+        std::shared_ptr<DeviceArena> block;                 // every slot's memory
 
         /// Which slots are live together: Shared ones throughout a block, the others while their part of it runs.
         enum class SlotGroup : std::uint8_t { Shared, Attention, DeltaNet, FeedForward, Embedding };
@@ -146,8 +148,7 @@ namespace Mila::Dnn
         {
             dim_t ( *width )( const Qwen4Config& );
             const char* name;
-            void ( *allocate )( Qwen4BlockWorkspace&, DeviceId, const shape_t&, const std::string&, std::shared_ptr<DeviceArena> );
-            const ITensor* ( *tensor )( const Qwen4BlockWorkspace& );
+            void ( *place )( Qwen4BlockWorkspace&, DeviceId, const shape_t&, const std::string&, std::shared_ptr<DeviceArena> );
             std::size_t ( *bytes )( dim_t elements );
             SlotGroup group;
             dim_t ( *elements )( const Qwen4Config&, dim_t B, dim_t chunk );    // in place of a width, or null
@@ -243,57 +244,41 @@ namespace Mila::Dnn
             } };
         }
 
-        /// The bytes of the arena the groups lie over one another in: the largest group's.
-        static std::size_t overlayBytes( const Qwen4Config& config, dim_t B, dim_t prefill_chunk )
+        /// The bytes one group's slots take, placed one after another.
+        static std::size_t groupBytes( SlotGroup group, const Qwen4Config& config, dim_t B, dim_t prefill_chunk )
         {
-            std::size_t largest = 0;
-
-            for ( const SlotGroup group : kOverlaidGroups )
-            {
-                std::size_t bytes = 0;
-
-                for ( const Slot& slot : slots() )
-                {
-                    if ( slot.group == group )
-                        bytes += arenaPlacedBytes( slot.storageBytes( config, B, prefill_chunk ) );
-                }
-
-                largest = std::max( largest, bytes );
-            }
-
-            return largest;
-        }
-
-        /**
-         * @brief Bytes the workspace for this config would occupy, allocating nothing.
-         */
-        static std::size_t requiredBytes( const Qwen4Config& config, dim_t B, dim_t prefill_chunk, std::size_t granularity )
-        {
-            std::size_t bytes = occupiedDeviceBytes( overlayBytes( config, B, prefill_chunk ), granularity );
+            std::size_t bytes = 0;
 
             for ( const Slot& slot : slots() )
             {
-                if ( slot.group == SlotGroup::Shared )
-                    bytes += occupiedDeviceBytes( slot.storageBytes( config, B, prefill_chunk ), granularity );
+                if ( slot.group == group )
+                    bytes += arenaPlacedBytes( slot.storageBytes( config, B, prefill_chunk ) );
             }
 
             return bytes;
         }
 
+        /// The bytes of the block: the shared slots', and the largest of the groups that lie over one another after them.
+        static std::size_t blockBytes( const Qwen4Config& config, dim_t B, dim_t prefill_chunk )
+        {
+            std::size_t largest = 0;
+
+            for ( const SlotGroup group : kOverlaidGroups )
+                largest = std::max( largest, groupBytes( group, config, B, prefill_chunk ) );
+
+            return groupBytes( SlotGroup::Shared, config, B, prefill_chunk ) + largest;
+        }
+
+        /// Bytes the workspace for this config would occupy, allocating nothing: at the least @p least, for what else computes in it.
+        static std::size_t requiredBytes( const Qwen4Config& config, dim_t B, dim_t prefill_chunk, std::size_t granularity,
+            std::size_t least = 0 )
+        {
+            return occupiedDeviceBytes( std::max( blockBytes( config, B, prefill_chunk ), least ), granularity );
+        }
+
         std::size_t deviceStorageBytes() const
         {
-            if ( !residual_normed )
-                return 0;
-
-            std::size_t total = overlay ? occupiedDeviceBytes( overlay->capacity(), allocationGranularity( residual_normed->getDeviceId() ) ) : 0;
-
-            for ( const Slot& slot : slots() )
-            {
-                if ( const ITensor* tensor = slot.tensor( *this ); tensor && slot.group == SlotGroup::Shared )
-                    total += occupiedTensorBytes( *tensor );
-            }
-
-            return total;
+            return block ? occupiedDeviceBytes( block->capacity(), allocationGranularity( residual_normed->getDeviceId() ) ) : 0;
         }
 
         static constexpr std::array kOverlaidGroups{ SlotGroup::Attention, SlotGroup::DeltaNet, SlotGroup::FeedForward, SlotGroup::Embedding };
@@ -313,10 +298,6 @@ namespace Mila::Dnn
                     std::shared_ptr<DeviceArena> arena )
                 {
                     workspace.*TMember = std::make_shared<SlotTensorType>( device, shape, tensor_name, std::move( arena ) );
-                },
-                []( const Qwen4BlockWorkspace& workspace ) -> const ITensor*
-                {
-                    return ( workspace.*TMember ).get();
                 },
                 []( dim_t count )
                 {
@@ -342,16 +323,17 @@ namespace Mila::Dnn
     };
 
     /**
-     * @brief Allocate the shared block workspace: a tensor for each Shared slot, and one arena the groups are placed over
-     *        one another in.
+     * @brief Allocate the shared block workspace: one block, the Shared slots at its front and the groups over one another
+     *        after them.
      *
      * Beside the struct because the transformer is not the only caller: a harness that builds blocks itself measures
-     * the geometry the model builds, not a copy of it.
+     * the geometry the model builds, not a copy of it. The block has at least @p least bytes, for what else computes in it.
      */
     export template<DeviceType TDeviceType, TensorDataType TPrecision>
         requires PrecisionSupportedOnDevice<TPrecision, TDeviceType>
     Qwen4BlockWorkspace<TDeviceType, TPrecision> makeQwen4BlockWorkspace(
-        const Qwen4Config& config, DeviceId device, dim_t B, dim_t prefill_chunk, const std::string& name_prefix )
+        const Qwen4Config& config, DeviceId device, dim_t B, dim_t prefill_chunk, const std::string& name_prefix,
+        std::size_t least = 0 )
     {
         using Workspace = Qwen4BlockWorkspace<TDeviceType, TPrecision>;
 
@@ -359,24 +341,25 @@ namespace Mila::Dnn
 
         using Group = typename Workspace::SlotGroup;
 
-        auto allocateGroup = [&]( Group group, const std::shared_ptr<DeviceArena>& arena )
+        workspace.block = std::make_shared<DeviceArena>( std::make_unique<typename Workspace::MR>( device.index ),
+            std::max( Workspace::blockBytes( config, B, prefill_chunk ), least ), name_prefix + "block" );
+
+        auto placeGroup = [&]( Group group )
         {
             for ( const auto& slot : Workspace::slots() )
             {
                 if ( slot.group == group && slot.storageBytes( config, B, prefill_chunk ) > 0 )
-                    slot.allocate( workspace, device, slot.shape( config, B, prefill_chunk ), name_prefix + slot.name, arena );
+                    slot.place( workspace, device, slot.shape( config, B, prefill_chunk ), name_prefix + slot.name, workspace.block );
             }
         };
 
-        allocateGroup( Group::Shared, nullptr );
-
-        workspace.overlay = std::make_shared<DeviceArena>( std::make_unique<typename Workspace::MR>( device.index ),
-            Workspace::overlayBytes( config, B, prefill_chunk ), name_prefix + "overlay" );
+        placeGroup( Group::Shared );
+        const std::size_t after_shared = workspace.block->usedBytes();
 
         for ( const Group group : Workspace::kOverlaidGroups )
         {
-            workspace.overlay->restart();
-            allocateGroup( group, workspace.overlay );
+            workspace.block->restart( after_shared );
+            placeGroup( group );
         }
 
         return workspace;

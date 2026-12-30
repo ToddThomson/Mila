@@ -72,12 +72,13 @@ namespace Mila::Dnn
             norm()->installSharedOutput( workspace.first );
             linear( "fc_in" )->installSharedOutput( workspace.merged );
             activation()->installSharedOutput( workspace.merged );
+            linear( "fc_out" )->installSharedOutput( workspace.soft_tokens );
             installed_ = true;
         }
 
         /**
          * @param stream [1, patches, width], each token's patches adjacent.
-         * @return Soft tokens [1, tokens, model_dim], owned by this component until the next call.
+         * @return Soft tokens [1, tokens, model_dim], in the workspace.
          */
         TensorType& forward( const TensorType& stream )
         {
@@ -105,7 +106,7 @@ namespace Mila::Dnn
             return stats;
         }
 
-        /// What onBuilding() would allocate for [1, patches, width]: the weights and the soft tokens.
+        /// What onBuilding() would allocate for [1, patches, width]: the weights, the workspace being the tower's.
         MemoryStats getRequiredMemory( const BuildContext& context ) const override
         {
             const BuildContext joined = joinedContext( context );
@@ -114,7 +115,7 @@ namespace Mila::Dnn
             stats += norm()->getRequiredMemory( context.withInstalledOutput( true ) );
             stats += linear( "fc_in" )->getRequiredMemory( joined.withInstalledOutput( true ) );
             stats += activation()->getRequiredMemory( joined.withInstalledOutput( true ) );
-            stats += linear( "fc_out" )->getRequiredMemory( joined );
+            stats += linear( "fc_out" )->getRequiredMemory( joined.withInstalledOutput( true ) );
 
             return stats;
         }

@@ -7,6 +7,7 @@
 module Deployment.DeploymentChoice;
 
 import std;
+import Dnn.ImageWeightsPlacement;
 import Dnn.KvCacheCompression;
 import Deployment.ChosenDeployment;
 import Deployment.DeviceReadings;
@@ -23,6 +24,7 @@ import Distribution.ModelStore;
 
 namespace Mila::Deployment
 {
+    using Mila::Dnn::ImageWeightsPlacement;
     using Mila::Dnn::KvCacheCompression;
 
     namespace
@@ -43,6 +45,9 @@ namespace Mila::Deployment
 
             if ( plan.expertsOnDevice() )
                 words += std::format( " with {} experts a layer on the device", *plan.expertsOnDevice() );
+
+            if ( plan.imageWeights() )
+                words += std::format( ", its image weights in {}", imageWeightsPlacementName( plan.imageWeightsPlacement() ) );
 
             return words;
         }
@@ -74,13 +79,15 @@ namespace Mila::Deployment
             }
         }
 
-        /// Whether a plan has all the context and chunk there is, and no experts that another choice could bring to the device.
+        /// Whether a plan has all the context and chunk there is, and no experts or image weights that another choice could bring to the device.
         bool hasEverything( const Plan& plan ) noexcept
         {
             const bool longest = plan.contextLimitedBy() == Plan::ContextLimit::FixedByCaller
                 || plan.contextLimitedBy() == Plan::ContextLimit::TrainedMaximum;
 
-            return longest && !plan.prefillChunking().isMemoryConstrained() && !plan.expertsOnDevice();
+            const bool images_wait_in_host = plan.imageWeights() && plan.imageWeightsPlacement() == ImageWeightsPlacement::Host;
+
+            return longest && !plan.prefillChunking().isMemoryConstrained() && !plan.expertsOnDevice() && !images_wait_in_host;
         }
 
         /// Every deployment left open, the one of most merit first where all of them fit alike.

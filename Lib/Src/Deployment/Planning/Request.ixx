@@ -10,6 +10,7 @@ export module Deployment.Request;
 import std;
 import Core.FilePath;
 export import Dnn.LanguageModelConfig;
+export import Dnn.ImageWeightsPlacement;
 export import Deployment.SpeculativeDecode;
 export import Deployment.AllowedDevices;
 import Dnn.TensorTypes;
@@ -156,6 +157,17 @@ namespace Mila::Deployment
             return *this;
         }
 
+        /**
+         * @brief Fix where the image weights wait between images, which is otherwise the planner's: on the device where they
+         *        cost the rest of the plan nothing, in the computer's memory elsewhere (Deployment.md 2.2).
+         */
+        Request& withImageWeightsPlacement( ImageWeightsPlacement placement )
+        {
+            image_weights_placement_ = placement;
+
+            return *this;
+        }
+
         /// Read no images, whatever the package carries: a model that accepts them is otherwise loaded ready for them (Deployment.md 2.2).
         Request& withTextAlone()
         {
@@ -174,6 +186,12 @@ namespace Mila::Deployment
         [[nodiscard]] const std::optional<std::filesystem::path>& getImageWeights() const noexcept
         {
             return image_weights_;
+        }
+
+        /// Where the image weights are to wait; empty when the planner decides.
+        [[nodiscard]] std::optional<ImageWeightsPlacement> getImageWeightsPlacement() const noexcept
+        {
+            return image_weights_placement_;
         }
 
         [[nodiscard]] bool isContextLengthAutomatic() const noexcept
@@ -272,6 +290,9 @@ namespace Mila::Deployment
             if ( image_weights_ )
                 result += std::format( "  image_weights:       '{}'\n", Core::utf8FromPath( *image_weights_ ) );
 
+            if ( image_weights_placement_ )
+                result += std::format( "  image_weights_in:    {}\n", imageWeightsPlacementName( *image_weights_placement_ ) );
+
             if ( text_alone_ )
                 result += "  images:              none, text alone\n";
 
@@ -287,6 +308,7 @@ namespace Mila::Deployment
         AllowedDevices allowed_devices_;
         std::optional<SpeculativeDecode> speculative_decode_;
         std::optional<std::filesystem::path> image_weights_;
+        std::optional<ImageWeightsPlacement> image_weights_placement_;
         bool text_alone_{ false };
     };
 }

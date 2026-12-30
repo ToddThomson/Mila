@@ -31,11 +31,11 @@ namespace Mila::Dnn::Compute
     }
 
     /**
-     * @brief One allocation of a fixed capacity, handed out front to back and never reused.
+     * @brief One allocation of a fixed capacity, handed out front to back.
      *
-     * Its capacity is the block's priced parameter bytes, so a build that places what it priced fills it exactly;
-     * the owner checks that (isFull) and a mismatch is a pricing defect, not a sizing choice. Placed tensors hold
-     * the arena alive and never free their part of it: parameters live as long as the block that owns them.
+     * A block's parameters fill theirs exactly: its capacity is what the block priced, the owner checks that (isFull),
+     * and a mismatch is a pricing defect, not a sizing choice. Working memory may be placed over itself (restart).
+     * Placed tensors hold the arena alive and never free their part of it.
      *
      * Not synchronized; used only during the single-threaded build phase.
      */
@@ -100,14 +100,23 @@ namespace Mila::Dnn::Compute
         }
 
         /**
-         * @brief Place the next tensor at the front again, over what is there.
+         * @brief Place the next tensor @p offset bytes from the front, over what is there.
          *
-         * For groups of tensors that are never live together, such as one kind of layer's activations and another's
-         * (Qwen4BlockWorkspace). Parameters never overlay.
+         * For tensors that are never live together: one kind of layer's activations and another's, or the weights of
+         * encoder layers that take turns in the same bytes (Qwen4BlockWorkspace, Qwen4VisionTower).
+         *
+         * @param offset A placement boundary, so a sum of arenaPlacedBytes().
+         * @throws std::invalid_argument when the offset is past the end or not a boundary.
          */
-        void restart() noexcept
+        void restart( std::size_t offset = 0 )
         {
-            used_ = 0;
+            if ( offset > capacity_ || offset % kArenaPlacementAlignmentBytes != 0 )
+            {
+                throw std::invalid_argument( std::format(
+                    "DeviceArena '{}': cannot place from byte {} of {}", owner_, offset, capacity_ ) );
+            }
+
+            used_ = offset;
         }
 
         std::size_t capacity() const noexcept
