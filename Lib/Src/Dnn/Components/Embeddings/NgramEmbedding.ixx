@@ -499,8 +499,8 @@ namespace Mila::Dnn
 
             if ( !kTableInFile && !table_ )
             {
-                stats.device_parameter_bytes += occupiedDeviceBytes(
-                    storageBytes<TPrecision>( config_.getTableRows() * config_.getRowWidth() ), granularity );
+                stats.device_parameter_bytes += context.occupiedParameterBytes(
+                    storageBytes<TPrecision>( config_.getTableRows() * config_.getRowWidth() ) );
             }
 
             stats.device_state_bytes += occupiedDeviceBytes(
@@ -569,7 +569,8 @@ namespace Mila::Dnn
             {
                 if ( !table_ )
                 {
-                    table_ = std::make_shared<TensorType>( device, shape_t{ config_.getTableRows(), config_.getRowWidth() }, n + ".weight" );
+                    table_ = this->template makeParameter<TensorType>(
+                        context, shape_t{ config_.getTableRows(), config_.getRowWidth() }, n + ".weight" );
                 }
 
                 if ( context.shouldInitializeParameters() )

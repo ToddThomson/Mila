@@ -61,3 +61,11 @@ gives the date and the place, so the model begins its answer after a tool's resu
 The sentence would have hidden that.
 
 The same day's checks had been passing because they asked whether a reply came and not what it said.
+
+## 2026-12-29, the evening: five loads in a row
+
+Loading the 35B once always worked. Loading it five times in one program, on the 5060 Ti, did not: the fifth stopped with *out of memory* on a card that had just held more. After that the card answered nothing else until the program ended.
+
+It looked like memory not returned in time, and it was not: every byte was back before the next load began. The totals were never over either. What Windows' own log showed was smaller than anyone was looking for, a piece of page table 4 KiB long with nowhere to go, and Windows tidying the card for seven thousandths of a second to make room. The load never came back from it.
+
+Playing Mila's allocations back with none of Mila in the program failed the same way in nineteen seconds, which turned a twenty-minute wait into something that could be asked questions. Large blocks passed. Small ones failed. Mila had had the answer since October, one allocation for each layer's weights, decided for Qwen 3.8 to save memory. Qwen 4's layers were written two months later and nobody told them.

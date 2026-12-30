@@ -103,6 +103,8 @@ namespace Mila::Dnn
         {
             config_.validate();
 
+            this->placeParametersInOneAllocation();
+
             createGraph();
 
             if ( device_id.has_value() )
@@ -351,7 +353,7 @@ namespace Mila::Dnn
                 }
             }
 
-            return stats;
+            return this->foldBuiltParameterArena( stats );
         }
 
         /**
@@ -364,7 +366,7 @@ namespace Mila::Dnn
         {
             validateBuildContext( context );
 
-            const BlockContexts contexts = resolveBlockContexts( context );
+            const BlockContexts contexts = resolveBlockContexts( this->parameterArenaPricing( context ) );
             const std::string n = this->getName();
             const bool pooled = workspace_installed_ || context.hasInstalledOutput();
 
@@ -401,7 +403,7 @@ namespace Mila::Dnn
                     context.getAllocationGranularity() );
             }
 
-            return stats;
+            return this->foldParameterArena( stats, context );
         }
 
         std::shared_ptr<FeedForwardType> feedForward() const

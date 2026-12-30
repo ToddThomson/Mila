@@ -919,14 +919,6 @@ The position kept at the end of an agent's system prompt moves out with its stat
 
 `Lib/Src/Deployment` (`SharedModel::switchTo`) @ 0.21.0-dev+210
 
-## Loading Qwen 4 once failed with the device out of memory, late in a long test run
-
-`qwen` · `mila-src`
-
-Found 2026-12-23 on the 5060 Ti: `CudaMoeOp::build: writing the expert table: out of memory`, and every CUDA test after it in the process failed too, since the context does not recover. The same sequence passed when repeated, and the test passes alone. The cause is not known. In the repeat the plan left 0.05 GiB of the card free and the host had 0.1 GB of physical memory left while the BF16 weights were packed as they loaded; an installed model is packed already.
-
-`Lib/Tests/Dnn/Models/Qwen4/Qwen4Model.Parity.Cuda.cpp` (`SplitExperts_Q4_0_KeepsGenerating`) @ 0.21.0-dev+214
-
 ## Two wrong answers seen on Metal and never isolated
 
 `architecture` · `mila-src`

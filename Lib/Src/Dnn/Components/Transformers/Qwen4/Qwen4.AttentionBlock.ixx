@@ -114,6 +114,8 @@ namespace Mila::Dnn
                     "Qwen4AttentionBlock '{}': requires the attention output gate, which every Qwen 4 sets", name ) );
             }
 
+            this->placeParametersInOneAllocation();
+
             createGraph();
 
             if ( device_id.has_value() )
@@ -379,7 +381,7 @@ namespace Mila::Dnn
                 }
             }
 
-            return stats;
+            return this->foldBuiltParameterArena( stats );
         }
 
         /**
@@ -392,7 +394,7 @@ namespace Mila::Dnn
         {
             validateBuildContext( context );
 
-            const BlockContexts contexts = resolveBlockContexts( context );
+            const BlockContexts contexts = resolveBlockContexts( this->parameterArenaPricing( context ) );
             const std::string n = this->getName();
             const bool pooled = workspace_installed_ || context.hasInstalledOutput();
 
@@ -420,6 +422,8 @@ namespace Mila::Dnn
             stats += required( this->template getComponentAs<LinearType>( n + ".fc_o_proj" ), contexts.query );
             stats += required( residual( "mlp_residual" ), contexts.stream );
             stats += required( feedForward(), contexts.hidden );
+
+            stats = this->foldParameterArena( stats, context );
 
             if ( pooled )
                 return stats;

@@ -156,7 +156,7 @@ Not covered: conversations tens of thousands of tokens long, languages other tha
 
 Steps 3 to 6 come after Qwen 4's vision tower (`../Qwen4/Qwen4-MoE.md` 2.1), and steps 5 and 6 before 3 and 4, since both models need them.
 
-1. What is behind the card lost while Qwen 4's expert table is written (`Issues/Untriaged.md`), since a split Gemma runs that code.
+1. Why writing Qwen 4's expert table could answer *out of memory*, since a split Gemma runs that code, *done* 2026-12-29 (`../../Core/Components/MemoryFootprint.md` 11.8.1).
 2. The recorder, the report and the recording, *done* 2026-12-29; then the reading time on the 4070, and the decision on 12 GB.
 3. Qwen 4's code moved to the shared place, with nothing else changed.
 4. Gemma on it, on 16 GB, with the measured depth; then the draft model beside it.

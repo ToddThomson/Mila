@@ -1565,8 +1565,8 @@ granularity cost Qwen 3.8 fp4-cb3 657 MiB of its 12,876 MiB of device weights (1
 the 0.13 GB its 64K deployment was refused by on the RTX 5060 Ti with the FP8 cache. Placing a block's parameters
 in one allocation rounds once per block instead: at most 2 MiB a block, 128 MiB over Qwen's 64 (arithmetic).
 
-- **Who owns one.** A composite opts in (`placeParametersInOneAllocation()`): the Qwen attention and DeltaNet
-  blocks, the Llama block and the Gemma block. Per block rather than per model so a layer split across devices
+- **Who owns one.** A composite opts in (`placeParametersInOneAllocation()`): the attention and DeltaNet blocks of
+  Qwen and of Qwen 4, the Llama block, the Gemma block, and the two vision towers. Per block rather than per model so a layer split across devices
   (multi-GPU) keeps each layer's weights on its own device in one piece, and no single allocation is the size of
   the model. The embedding, the final norm and the head stay outside, allocated as before. GPT's block is not
   priced (`getRequiredMemory` is not implemented there) and does not opt in.
@@ -1587,6 +1587,28 @@ in one allocation rounds once per block instead: at most 2 MiB a block, 128 MiB 
   and the build throws naming the block. A partial migration therefore cannot pass silently.
 - **Gate.** `PlanEqualsBuild` unchanged; every published model's weights within one granule per block of their
   bytes, measured before and after.
+
+**It is also what keeps repeated loads working on Windows, found 2026-12-29.** Qwen 4's blocks did not opt in at
+first. On the RTX 5060 Ti (driver 621.24) the fifth load of the 35B in one test program then failed in 6 runs of 7
+of the same tests: a copy answered *out of memory* with the card under what the load before it had held, and every
+later call answered the same until the program ended. Windows' graphics log of one failure shows a 4 KiB piece of page
+table that could not be placed, one defragment of the card, and the failure inside it.
+
+The fault is under Mila: the blocks it made and freed over those loads, played back in order with NVIDIA's driver calls alone,
+fail in about 19 s, 6 of 6. Whether it is the driver's or Windows' is not known. What Mila decides is how many
+small blocks there are, and one change at a time in the playback says what matters:
+
+| Playback | Result |
+|---|---|
+| Unchanged | fails, one defragment each time |
+| The program sees one card, or makes no copy until the end | fails |
+| Small blocks cut from 64 MiB ones | passes, no defragment |
+| About one block a layer | passes, no defragment |
+| NVIDIA's memory pool | passes, no defragment |
+
+With both of Qwen 4's blocks in arenas the same tests passed the five loads, with no defragment, in the one run made.
+The pool was not taken: it can hold freed memory that a plan then reads as in use. Not known: whether the RTX 4070 or
+Linux can meet the fault, and why a program filling the card with blocks of random sizes went through 13 defragments unharmed.
 
 ### 11.9 What the rule picks on the measured models
 

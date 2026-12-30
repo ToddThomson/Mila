@@ -78,22 +78,26 @@ Word: *safe*. A zero-width space is given to the model as `<U+200B>`. In the cod
 that the function returns something *if a is less than a zero-width space*. One reply, in Mila Assistant's window. In code `<` is an operator, so the form changes the meaning it was to
 make plain. Not tried: another form, such as brackets no language uses, or the code as it was with a line after it that lists what it hides. Found in the last check of the window.
 
-## With the RTX 5060 Ti first, the full suite loses the card at a Qwen 4 test, and about 500 tests after it fail
+## Nothing fails when a new family's layers do not place their weights in one allocation
 
-`Qwen4ParityCudaTests.SplitExperts_Q4_0_Fp8KvCache_ReturnsToASavedPromptAndASavedConversation` @ 1ad78ea7
+`Lib/Src/Dnn/Core/Components/CompositeComponent.ixx` (`placeParametersInOneAllocation`) @ 1850bd41
 
-After 1.2 s, *CudaMoeOp::build: writing the expert table: out of memory*, then every call to the card answers *out of memory*, some later tests are skipped as if there were no card, and nothing on that
-card counts. It happened in all three full runs with that card first, `0.21.0-dev+235`'s on 2026-12-28 at 17:51, `+237`'s at 20:15 and `+241`'s on 2026-12-29 at 16:22, and at the same test, the fifth in a row that loads the whole 35B. **It does not always happen:** the same 2,167 tests in the
-same order, in the same `+237` program, passed at 00:02 the next night. By itself in a new process the test passed at `+241`, in 64 s. `+230` passed its 890 tests up to this one, once. No full run with this card first is on record before `+235`, so no version is shown to
-have begun it. Between `+230` and `+235` nothing changed in the expert operation, the execution context or the memory resources.
+A layer opts in, and Qwen 4's did not for nine days: `PlanEqualsBuild` agrees either way. A test holds Qwen 4 to it (`EveryLayersWeightsAreInItsOneAllocation`), and
+no other family. One check over every family's network would, or a layer that places by default. `Specifications/Dnn/Core/Components/MemoryFootprint.md` 11.8.1 says what it costs.
 
-*Seen while it passes:* the program commits 26.5 GiB, the computer 45 of the 53 its RAM and page file allow, and free memory falls to 4 MB of 32 GB. The plan leaves 0.02 GiB of the card. *Ruled out:* memory of the
-model before it not yet given back; it is, within a second, at three switches of three. *Also ruled out, 2026-12-29:* the reading of what can be pinned, which errs low; a graphics engine that stopped, since Windows logged none; a second program
-using 1 or 4 GiB of the full card, where Windows moves memory and the copy succeeds; and this program's own commit refused, which refuses the one allocation and leaves the card working. *Seen in both logs:* all 1,191 device
-allocations succeed, and the first copy after them is what fails, at the same operation both times. That fits memory that cannot be made resident at the first use, which is not shown.
+## `tryFindComponent` finds nothing inside a network, and a Qwen 4 test that relies on it proves nothing
 
-*Not known:* which limit was met. `D:/Claude/suite237/switch.py` records the program and the computer every 10 ms
-and `watch.ps1` each test; the next failure should be caught with them. In Mila Assistant the like would be a session that loads model after model. Found in the full suite.
+`Lib/Src/Dnn/Core/Components/CompositeComponent.ixx` (`tryFindComponent`) @ 1850bd41
+
+It looks a child up by one segment of the path, `ple`, where a network's children are kept under their whole names, `qwen4.tf_layer_1.ple`, so it answers null for a
+component that is there. `findComponent` handles both. Its only callers are tests: `Construct_HasTheConvertersNames` asserts null for two components a layer must not have,
+which passes whether or not it has them. Either it resolves as `findComponent` does, or it goes and the test uses the other.
+
+## A refused release of pinned memory is not reported
+
+`Lib/Src/Dnn/Compute/Devices/Cuda/CudaPinnedMemoryResource.ixx` (`do_deallocate`) @ 1850bd41
+
+It ignores what `cudaFreeHost` answers, so memory the driver did not give back would go unseen. None has been seen. Found while looking for what failed a Qwen 4 load.
 
 ## A picture over 200 times as long as it is wide ends a Qwen 4 turn with an internal error
 

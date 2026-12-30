@@ -175,6 +175,22 @@ namespace Mila::Tests::Dnn::Components::Transformers::Qwen4
 
     TYPED_TEST_SUITE( Qwen4BatchTests, NetworkPrecisions, PrecisionNames );
 
+    // Price and build agree whether or not a layer places its weights, so placement is checked on its own.
+    TYPED_TEST( Qwen4TransformerTests, EveryLayersWeightsAreInItsOneAllocation )
+    {
+        auto network = this->loadedNetwork( kCaptureChunk );
+        EXPECT_NE( network->findComponent( "tf_layer_1.ple" ), nullptr );
+
+        for ( dim_t layer = 0; layer < tinyConfig().getNumLayers(); ++layer )
+        {
+            const auto parameters = network->findComponent( std::format( "tf_layer_{}", layer ) )->getParameters();
+            EXPECT_FALSE( parameters.empty() );
+
+            for ( const ITensor* parameter : parameters )
+                EXPECT_TRUE( parameter->isPlacedInArena() ) << parameter->getName();
+        }
+    }
+
     TYPED_TEST( Qwen4BatchTests, WholePrefill_EachSequenceAsAlone )
     {
         for ( const dim_t sequences : { 2, 4, 8 } )

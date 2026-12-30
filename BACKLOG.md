@@ -102,7 +102,7 @@ Serves the criterion that the 26B-A4B accepts an image at a context the plan sta
 Gate: a split model writes the same tokens as a whole one at the same context, chunk and cache; a machine that holds it whole with all of
 that keeps its rates; on 16 GB it writes 45 tokens a second or more with a long conversation loaded; Qwen 4's plans, tokens and rates do not change.
 
-**Next:** after the shared workspace: what is behind the card lost at a Qwen 4 test (`Issues/Untriaged.md`), then the shared code. Whether 12 GB stays in waits for the time to read a long prompt there.
+**Next:** after the shared workspace, the shared code. Whether 12 GB stays in waits for the time to read a long prompt there.
 
 `Specifications/Dnn/Models/Gemma/Gemma4Experts.md`
 
