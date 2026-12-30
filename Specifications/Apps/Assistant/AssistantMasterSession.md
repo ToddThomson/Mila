@@ -94,12 +94,13 @@ Device: one model, one cache. The master preempts; a parked session's state is s
   `AssistantProjects.md` 4.6), and every change it makes in a project's root is in that project's history
   (`AssistantProjects.md` 3: every change is recorded, whoever made it), with the chat as its source.
 - Moving between projects never changes the model's conversation, so it never reads anything again. The model's
-  context holds the master session; the master is told the focus as `where_and_when` is placed today, after the
-  message, so the prompt before it never changes. The chat, the record the person sees, is another matter (4.2).
-  How the model is told such things is to be designed again (`AssistantWhatTheModelIsTold.md`).
+  context holds the master session, and a new focus is told at its end, so the prompt before it never changes. The chat, the
+  record the person sees, is another matter (4.2). **The app tells it in its own name, before the person's message** (*decided*
+  2026-12-30, not built, `AssistantWhatTheModelIsTold.md` 3 and 4); as built it is `where_and_when`, placed after the message.
+- **The master knows the concept of its world and searches for the rest** (*decided* 2026-12-30, `AssistantWhatTheModelIsTold.md` 4 and 5).
 - The master has heard about every project the person talked about in the chat, which is right: it is the person's
-  conversation. Projects are kept apart in the workers, each of which sees only its own project and its brief, and in
-  the records, each project session holding only its own project's work.
+  conversation. A worker knows what the master gives it (4.3), and the records are kept apart, each project session holding
+  only its own project's work.
 
 ### 4.2 Focus
 
@@ -139,8 +140,9 @@ Device: one model, one cache. The master preempts; a parked session's state is s
 - **Started by the master** through its tool (`start_worker`, a name to be settled as built), in one project, with a
   brief the master writes.
 - **An agent with a task** (`../../Agents/AgentTasks.md`): its budget, its autonomy policy and its trace, decided
-  2026-11-03, rather than a new concept. Its context starts from the shared prompt start (8.3), the brief, and what it
-  pulls through search and the project's notes; it carries no project history beyond that.
+  2026-11-03, rather than a new concept. Its context starts from the shared prompt start (8.3) and the brief.
+- **The master decides what it knows, and code what it may reach** (*decided* 2026-12-30, `AssistantWhatTheModelIsTold.md` 8): the brief is in the
+  master's name and carries the outside-content mark, and no brief widens a folder, the network or a permission.
 - **Larger work is kept apart** until the master or the person accepts it -- a branch in history's git underneath; on
   screen, history's words (*History*, *Version*, *Restore*), never *commit* or *branch* (`AssistantProjects.md` 3,
   decision 2).
@@ -161,7 +163,8 @@ thinking*, to be corrected by running real jobs; only the saved plan is built.
 has one plan, in its `.mila/Plan.json`, and a chat keeps none.
 
 - **Any chat in the project works on it.** It is written after every change, so it outlives the chat, a crash and the deletion of
-  the chat that made it. A chat with a plan left unfinished in its project is given it at its first message (`read_plan`, placed),
+  the chat that made it. A chat with a plan left unfinished in its project is given it at its first message (`read_plan`, placed;
+  the model is to read it itself, `AssistantWhatTheModelIsTold.md` 4),
   and goes on with it only when the person wants that.
 - **The person changes it by telling Mila** (`change_plan`): finished steps stay as they are, and everything else may be reworded,
   added, removed or put in another order. A plan with steps left is not replaced by `make_plan`; it is ended by `change_plan`
@@ -252,7 +255,8 @@ worker that finishes after its chat ended reports into the digest, which the cur
 while its chat is open reports to it between turns.
 
 **A new master session starts from** the shared prompt start, what Mila knows of the person
-(`AssistantPersonRecord.md`), and the digest. The digest is the bridge between chats; nothing else is carried.
+(`AssistantPersonRecord.md`), the day and the focus (`AssistantWhatTheModelIsTold.md` 4), and the digest. The digest is the bridge between
+chats; nothing else is carried.
 
 **A chat is named by Mila as its first reply ends** (revised 2026-12-22 from the person's first message, which would have
 held their first reply for the name), in a prompt of its own (`../../Agents/QuestionAside.md`), so naming never joins the
@@ -568,8 +572,8 @@ between working itself and using a worker, the quiet gap's length, and the windo
 - `../../Direction/MilaVision.md` -- what this builds towards: one assistant for a person's digital life.
 - `AssistantWorkspaceNodes.md` 5.3 -- its chats (request and chat, the held chat and its line, `chat_on_hold`, a
   conversation's home) are superseded by sections 4 and 5. What stands: the conversation always in the main area, a
-  click and a double click in the Workspace Explorer, Mila naming a chat on its first message, the date, time and place
-  placed after every message, the system notification when work finishes away.
+  click and a double click in the Workspace Explorer, Mila naming a chat on its first message, the system notification when work
+  finishes away. The date, time and place are `AssistantWhatTheModelIsTold.md` 4's.
 - `AssistantProjects.md` 7 and 8 -- what a chat leaves in a project, and what its end updates.
 - `AssistantInterface.md` -- going somewhere by asking, what content may cause, and what leaves the computer.
 - `../../Agents/AgentTasks.md` -- a worker is a task.

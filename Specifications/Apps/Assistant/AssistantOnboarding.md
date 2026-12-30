@@ -407,7 +407,8 @@ interview's tools waited for the person's approval, so both are allowed without 
   answers a message from the person. `Apps/Assistant/Prompts/interview-opening.txt` is the
   chat's first reply, shown at once; the model takes over from the person's answer under
   `Prompts/interview.json`, whose tools are `remember_name` and `finish_setup`. Gemma's chat format was read to take
-  a conversation that begins with Mila's message; Llama's and Qwen's were not.
+  a conversation that begins with Mila's message; Llama's and Qwen's were not. *Open since 2026-12-30:* a text the app wrote is
+  stored as the model's words, which nothing else is to be (`AssistantWhatTheModelIsTold.md` 3).
 - **The library:** `ModelCapabilities::onboarding`, read and written with the manifest's other capabilities;
   `ExportArtifact --onboarding`; and `Deployment::onboardingModel`, the pick among the planned models.
 - **The session:** settings `onboarding` (empty, `"started"`, `"done"`), `interview_conversation` and
@@ -451,7 +452,7 @@ workspace's first chat.
   earns its place as an input to the model's decision, not as a survey.
 - **What is read, never asked:** the date, the time and time zone, the language and the region's formats, from the
   operating system on Windows, macOS and Linux, following the person when a laptop travels. The model
-  reads it through `where_and_when`.
+  reads it through `where_and_when`; how it is to be told is `AssistantWhatTheModelIsTold.md` 4's.
 - **Location:** no precise location at the setup. Each platform asks the person for it through its own prompt, and it
   is among the most sensitive facts on the machine. A home area the person offers in words is kept; otherwise Mila asks
   when a request first needs it ("Which city?") and offers to remember it. A search that carries it is an outward

@@ -174,7 +174,12 @@ knowledge, conversations and sources, and Health understanding what none of them
   reads; **down**, accepted lessons and what Mila knows of the person; **across**, what a node retrieves when it asks,
   by search, never pushed into its context. A node that has read from outside carries that label into whatever it
   passes on: one that read a web page cannot steer its neighbours through a summary (section 8).
-- **Search is the way into the whole** (*proposed*): over one node, a node and everything it holds, or the workspace,
+- **Mila knows what kind of world it works in, and finds the rest** (*decided* 2026-12-30): the master starts with the concept of the
+  workspace, the day and the project in focus, and never a list of what the workspace holds. What it needs beyond that it finds by its own calls,
+  above all by search. A worker starts with what the master gives it. The design is `../Apps/Assistant/AssistantWhatTheModelIsTold.md`.
+- **The person is one of the intelligences at work here** (*decided* 2026-12-30): what they do in the window tells Mila something, as their words
+  do. The app passes it on in its own name, and never writes as the person or as the model.
+- **Search is the way into the whole** (*decided* 2026-12-30 as how the master sees its world; its reach here *proposed*): over one node, a node and everything it holds, or the workspace,
   available in every session wherever the person is, and answering from cited records (section 6), with what was
   measured kept apart from what is supposed. Searching by words needs nothing new; searching by meaning needs an
   embedding model the library does not run today, which is library work (section 2, rule 1).
@@ -419,6 +424,7 @@ private; the person's typed words direct Mila and may still be private.
 | Source | May it direct an action? | May it leave? | Standing |
 |---|---|---|---|
 | The person's own words, in the conversation | Yes | Only with approval | Proposed |
+| The person's actions in the window | Choosing a project decides where Mila works; any other informs, and none is permission | Not applicable | Decided 2026-12-30 (`../Apps/Assistant/AssistantWhatTheModelIsTold.md` 7) |
 | The app's own prompts | Yes | Not applicable | Proposed |
 | A public web page | No | Its address, only with approval | Proposed |
 | A stranger's message | No | Only with approval | Proposed |
@@ -615,7 +621,7 @@ Windows only.
 | An approved page read may follow redirects to hosts not shown, and may use `http` | Short of "that specific thing" |
 | Listing published models contacts HuggingFace unasked, with any HuggingFace token found on the computer | No conversation data, but unapproved and tied to the person's account |
 | The window performs proxy discovery, though its page uses no network | Measured on Windows; no URL request was made |
-| A command with the network can send anything to any public address | Its approval cannot show what will be sent |
+| A command with the network can send anything to any public address | Its approval cannot show what will be sent. How it is closed is designed, and not built: `../Apps/Assistant/AssistantWhatTheModelIsTold.md` 9 |
 | The web search key is plain text in `search.json` until the credential store holds it (`../Apps/Assistant/MilaAssistant.md` 3.7) | Must move |
 | Conversations are one JSON file each, and `Apps/Assistant` has no encryption code | Whether this changes is open (section 6) |
 | `mila-session` is confined by nothing at the operating system's level | Filed; matters more as Mila holds more |

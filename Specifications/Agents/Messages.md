@@ -237,8 +237,8 @@ text, code, pictures and files. It informs the work and does not steer it.
   Gemma 4 12B still obeyed a planted one (`ToolCalling.md` 9, decision 2).
 - **Hidden characters are written out,** `<U+200B>` for one, so the model reads what the person sees (8.2).
 - **In code that form misleads:** Gemma 4 12B read `a<U+200B> + b` as *a is less than* (one reply, `../../Issues/Untriaged.md`). Another form is needed there.
-- *To be measured before it is fixed:* the two lines against giving the paste as a result the program places after the message,
-  which is how Mila Assistant already gives a chat the date and a project's note.
+- **Not as a tool's result the program places:** no program writes a call the model did not make (*decided* 2026-12-30,
+  `../Apps/Assistant/AssistantWhatTheModelIsTold.md` 3).
 
 ### 5.4 The extra questions
 
@@ -262,6 +262,8 @@ What does **not** change:
 - **Asked every time before and after:** reading a web page, searching the web, a command with the network, running a program,
   deleting. Their question gains what has come in.
 - **A command with no network in the project's folder:** asked, with *Allow for this chat*, before and after.
+
+The two searches are to stop asking, once what they find cannot leave unseen (`../Apps/Assistant/AssistantWhatTheModelIsTold.md` 5 and 9).
 
 So the usual cost is a question when Mila makes or renames something, or looks through other chats. The mark lasts until
 the chat ends. A chat that has read a project's file or a web page is exposed already, and a paste adds nothing there.

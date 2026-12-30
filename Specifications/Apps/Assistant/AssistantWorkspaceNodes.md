@@ -169,7 +169,8 @@ Workspace Explorer shows its summary and a double click its explorer too; and wo
 front is told by the system's own notification, through Electron's `Notification` (Windows' toasts, the macOS Notification
 Center, Linux's notification service), a click bringing the window up on it. *Not yet seen on any platform.*
 
-- **Mila knows the date, time and place:** the precise location and the time zone too. `where_and_when` is placed after every message, so the prompt before
+- **Mila knows the date, time and place:** the precise location and the time zone too. *Decided 2026-12-30, not built:* the app tells the day in its own
+  name, at the start and when it changes, and the model looks up the time (`AssistantWhatTheModelIsTold.md` 4). *As built,* `where_and_when` is placed after every message, so the prompt before
   it never changes: the date, the time, the computer's time zone and its offset, read through the C library, since
   `std::chrono::current_zone()` throws on Windows' British Columbia Standard Time. *Precise location: designed, not
   built.* Each platform's own service: Windows' `Windows.Devices.Geolocation`, which Windows asks the person to allow for
@@ -189,6 +190,9 @@ over one node, a node and everything it holds, or the workspace. **Every node se
 knowledge and applied intelligence are stored in every node, and everything in the workspace is available to a chat. The first step down -- a chat in a project told
 the projects that hold it -- changes what Mila is told with every message, so it is measured before it is kept
 (`CLAUDE.md`, *Measurement*).
+
+**The search is one tool over the whole workspace** (*decided* 2026-12-30), by words first and by meaning later, which also lists the projects and
+what holds them. `AssistantWhatTheModelIsTold.md` 5 is its design, and its section 7 names the person's actions, which are entries of these journals.
 
 ## 7. The memory's move into the `.mila` folders: not built
 

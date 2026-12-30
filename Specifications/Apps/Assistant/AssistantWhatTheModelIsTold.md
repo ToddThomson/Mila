@@ -1,92 +1,271 @@
-# What Mila Assistant Tells Its Model
+# What Mila Assistant Tells Its Models
 
-How the app gives the model what the person did not type: the date and time, the project they are in, a project's notes, plan,
-records and app, and how a program ended. This note says what is wrong with the way it is done, and what a new design has to settle.
+What a model knows when it starts, what it looks up, and in whose name each thing in its conversation is said: the person, the
+app, the master and its workers. It also says what must hold before looking around the workspace is free of questions.
 
-**Status:** analysis, 2026-12-29. The design is open and gets a session of its own; section 5 is a starting point, *proposed*
-and not decided. Until then the code follows `AssistantMasterSession.md` 4.1, `AssistantInterface.md` 5.6 and
-`../../Agents/ToolCalling.md` 3.3.
+**Status:** *decided* 2026-12-30, except where marked *proposed* or *open*. **Nothing here is built.** Until it is, the code does what
+section 13 describes. How it was reached is in `AssistantWhatTheModelIsTold.Journal.md`.
 
-## 1. How it is done today
+---
 
-A model has no clock and cannot see which project the person is in. So the app writes a tool call in the model's name after the
-person's message, runs the tool, and adds its answer. The model never asked for it. It reads, in order: the person's message; a call it did not
-make; the answer; and then it replies.
+## 1. The design in short
+
+1. **Nobody speaks as someone else.** The person, the app, the master and each worker have a name of their own in a conversation.
+2. **The master starts with the concept of its world,** the day, and the project in focus. It is not given a list of what the workspace
+   holds.
+3. **It finds the rest with its own tool calls,** above all with one search over the workspace.
+4. **The person is an intelligence.** What they do in the window tells Mila something, as their words do.
+5. **A worker knows what the master gives it,** and may reach what the code allows.
+6. **Hard rules are few** (section 2). Everything else is guidance, changed by what is measured.
+
+## 2. The hard rules
+
+These are held by code, whatever a model does:
+
+1. **Each voice keeps its own name** (section 3).
+2. **Outside content keeps its mark** wherever it goes: a search result, a brief, a summary, a file.
+3. **What Mila may reach or change, and what leaves the computer, is decided in code** (section 9).
+4. **Nothing earlier is read again** because something small changed. What is new is added at the end of the conversation.
+
+Measurement says whether Mila is good. It cannot say that Mila is safe: a page that is resisted 99 times in 100 only has to
+try 100 times. So rules 2 and 3 stay in code however well a model scores.
+
+Left free, to be tuned by measuring: how the master's world is described, when it searches, how much a result returns, which of the
+person's actions it is told, and what it writes in a brief.
+
+## 3. Voices
+
+| Who | What is theirs | In the conversation |
+|---|---|---|
+| The person | What they type, attach or paste. A paste or an attachment is still outside content (`../../Agents/Messages.md` 5) | The person's message |
+| The app | Facts it vouches for: the day, the project in focus, what the person did | A turn in the app's own name |
+| The master | Its replies, its calls, and the summary of its own long conversation | The model's turns |
+| A worker | Its result | The answer to the master's call |
+| The master, to a worker | The brief | The message the worker answers, which says it is the master's |
+
+- **The app never writes a call the model did not make,** and never a message the person did not write.
+- **The app's turn is a system turn, placed before the person's message** (*proposed* form). The message is then the last thing read, and
+  nothing before it changes. The templates of Qwen 4, Gemma 4 and Llama render a system turn where it stands
+  (`rendersLaterSystemTurns`). *Not measured:* how well each model heeds it there.
+- **Qwen 3.8's template refuses a later system turn.** It is deprecated and gets no work of its own: there a change is written into the first
+  system turn, and the conversation is read again.
+- **The app's turn holds facts, and never text from outside.** A system turn is what a model obeys most. Words in it that someone else
+  wrote, such as a project's name, are quoted, kept to one line and a set length, and their author is known.
+- **A question asked aside** (`../../Agents/QuestionAside.md`) never joins the conversation. The templates answer only a user turn, so
+  it keeps that shape and says in its first words that the app is asking.
+
+**Open:** the setup's greeting. The app shows a fixed text as Mila's first message (`AssistantOnboarding.md`), and it is stored as
+the model's words. Either the model writes it, or it is shown as the app's.
+
+## 4. What the master starts with
+
+- **The concept of its world,** in the system prompt, the same in every conversation. A sketch:
+
+  > The user's workspace is a graph of projects. A project can hold other projects, and has its own chats, notes, plan, files,
+  > records and perhaps an app. You find anything in it by searching.
+
+- **The day and the time zone,** in the app's turn at the start, and again with the next message once either has changed. **The exact time it looks up,**
+  with a tool that is now called by the model alone.
+- **The project in focus,** or that it is the Workspace: the project's name, its purpose and its instructions (section 6). Told when the focus
+  changes, with the next message. *Selected* and *in focus* mean the same thing.
+- **What it knows of the person,** as today (`AssistantPersonRecord.md` 4).
+
+**No list of projects is given.** Names are the person's own data. A name in every prompt could leak, could carry an instruction into the place a
+model trusts most, and would have the conversation read again at each change (`AssistantInterface.md` 5.2).
+
+**A project's notes, plan, records and app are not given either.** The model reads them when the work needs them. This is the design's main risk:
+a model may answer without looking. In the household spending run of 2026-12-13 every chat began by hunting for the project's one file, and an
+app's first version was written without its kit. *Proposed,* if the measurement asks for it: the app's turn says what the project has, such as *it has
+notes and a plan with 3 steps left*, and never what is in them.
+
+The supervisor, when it is designed, is the same case with the whole workspace and no focus (*proposed*).
+
+## 5. Search
+
+**One search over the workspace,** which the model can narrow. It replaces `search_chats` and `search_records`, and reaches what neither
+does today.
+
+- **What it covers:** the names and purposes of projects and which project holds which, notes, plans, chats and records.
+- **Where:** the whole workspace, a project with all it holds, or one project.
+- **By words first, by meaning later, behind the same tool,** so the way Mila works does not change when meaning is added.
+- **Each result says** what it is, which project it is in and what holds that project, who wrote it and when, whether it was said or inferred,
+  whether it rests on outside content, and how to read the whole.
+- **It can list.** *Which projects do I have?* is answered without moving the person's window, which today's only listing, `open_place`, does.
+- **Any project's notes and plan can be read** once found, not only those of the project in focus.
+- **What waits for the person is not found:** an unaccepted note, instruction or remembered item. Pasted text is never given as the
+  person's words.
+
+**By meaning** needs an embedding model, which the library does not run. That is library work with a design of its own: the model, its
+memory beside the master, and an index that forgets whatever the person deletes. It is in no release yet.
+
+**It never asks, even after outside content,** because looking around on the person's own computer sends nothing out. **This holds only once section 9's
+first three parts are built.** Until then `AssistantInterface.md` 5.6's table stands, and such a search is asked about.
+
+## 6. A project's instructions
+
+- **Always given when the project comes into focus,** since they have to be followed and a lookup may be skipped.
+- **In the app's name,** saying who wrote them: the person, or Mila with the person's agreement.
+- **Until the person has agreed, they are only a suggestion.** They wait in the window and are not given to the model at all, which might follow a
+  suggestion as an order.
+- **Those already stored** whose author the record cannot show wait for the person once, as remembered items did
+  (`AssistantPersonRecord.md` 3.1).
+
+## 7. The person's actions
+
+The person speaks with words and with actions, and both are theirs. The app passes on what they did, truthfully and in its own name.
+
+- **Focus directs where Mila works.** Every other action informs it.
+- **An action is never permission.** That stays with the person's words and the question cards.
+- **The app says what was done, never what it thinks was meant.** Opening a project may be only a look.
+- **What an action brings in keeps its own origin.** Dropping a file is the person's act; what is in the file is outside content.
+- **Actions are recorded as they happen,** in the journal of the project they happened in, and told with the person's next message. Older ones are found
+  by search.
+
+*Proposed* to begin with, and to be changed by use:
+
+| Told | Not told |
+|---|---|
+| The focus changed | A panel opened, folded or resized |
+| The plan, the purpose or the instructions edited | A page or a chat looked at |
+| A version of the files put back | A setting that does not change what Mila can do |
+| A note or a remembered item accepted or declined | |
+| A program closed | |
+
+**A program the person closes starts a reply today,** from the line *calc.exe was closed.* written as their message. It becomes the
+app's fact: the user closed calc.exe, and its exit code. What the program printed is outside content, so the model reads it with `program_result`,
+called by itself. *To be checked for each template:* a reply that begins from the app's turn with no message from the person.
+
+## 8. Workers, and other agents
+
+- **The master decides what a worker knows,** through its brief. This replaces the fixed rule that a worker sees only its own project.
+- **Code decides what it may reach:** its folder, the network and its permissions are never more than the person allowed the master there.
+- **The brief carries the outside-content mark** when the master's conversation has it, so the worker starts marked.
+- **The app gives every worker a few facts** (*proposed*), so none depends on the master remembering them: the day, the project it works in, and
+  that it reports to the master.
+- **Which other agents one can know about is not designed.** It is the master's to give, as the rest of a worker's context is. *Proposed* to begin with:
+  a worker knows the master, and the master knows the workers it started. Agents that know each other can pass outside content on, so
+  more than that needs a design.
+
+This is for agents: a model with work and tools. A question asked aside gets nothing of it.
+
+## 9. What leaves the computer
+
+**The gap.** A command with the network can send anything it can read to any public address, and its question shows the command and not what is sent
+(`../../Direction/MilaVision.md` section 10). Free search would widen it: a hostile page could have Mila search other projects, write what it finds into a file,
+and send the file with a command the person sees and approves. Approval alone does not close that.
+
+A conversation is **mixed** when it has read outside content *and* holds something from beyond the project in focus: a search result from elsewhere, or
+work in another project earlier in the same model conversation.
+
+1. **In a mixed conversation, a command with the network is refused, not asked.** So is any other way out whose question cannot show
+   everything that would go. Mila says why, and that it can run from a clean start: a conversation that has begun again in that project. A move
+   between projects is not one, since the model's conversation goes on.
+2. **Files count too.** What a mixed conversation writes in a project's folder, by a file tool or a command, is marked. Commands with the
+   network are refused in that folder, in every conversation, until the person has looked at those files. Files that history does not keep, such as
+   ignored ones, are named with the rest; where they cannot be, the folder stays marked.
+3. **In a mixed conversation, a web address must be one the person typed, or one copied unchanged from a page or a search result** that came from the web.
+   Neither can carry anything of the person's. It is still asked about.
+4. **A command reaches only the sites the person has approved for that project,** each new one asked about by name. This closes an older gap: a
+   downloaded package's own script can send a project's files anywhere. It is `../../Agents/ContainedPrograms.md` decision 11's list.
+
+Parts 1 to 3 come before free search. Part 4 can follow it.
+
+**On each platform.** Parts 1 to 3 are decided in code all three share. Part 4 needs a mechanism on each:
+
+| Platform | Today | What part 4 needs |
+|---|---|---|
+| macOS | Each run's network goes through Mila's proxy, which refuses private addresses | The proxy decides by name as well |
+| Windows | A deny list of addresses, with no proxy in front | A proxy the container lets a run reach. *Not measured:* what MXC's setting for it opens (`../../Agents/ContainedPrograms.md` 11.4) |
+| Linux | No command runs yet, so nothing leaves this way | Its container, built with the proxy from the start |
+
+**What stays open even then, and is said in public:**
+
+- An approved site can receive anything in that project's folder.
+- The words of a web search can carry a little of what Mila holds. They are shown whole and asked about each time.
+- What Mila remembers about the person is in every conversation, and does not make one mixed. It could be put in a command's text, where the
+  person sees it, or in a file.
+
+**What it costs.** Work in a project often reads outside content, and one conversation goes on for weeks, so refusals may be common. They are counted on
+real tasks before part 1 is fixed as it stands. A worker given a clean start for one command is a way to ask less of the person, once workers exist.
+
+## 10. A long conversation
+
+- **The master writes the summary, so it stands in the master's name.** Today it is written as the person's message.
+- **What is not the master's comes out of it.** The person's pictures and the message being answered stay the person's. What a program asks to be kept
+  word for word, and the note that turns were dropped, are the program's.
+- **It says where a thing came from** when that was outside, since a model may trust its own words most. The conversation keeps its mark.
+
+It is a change in the library, for every program that uses compaction: `../../Agents/Compaction.md` 4, step 6.
+
+## 11. The four words
+
+| Word | What could make it false here | What shows it holds |
+|---|---|---|
+| **Local** | A command, an address or search words carrying what free search found | A scripted model that obeys a hostile page tries every way out from a mixed conversation, and nothing is sent; with the check removed, the test fails |
+| **Private** | Project names in prompts; an index that keeps what was deleted | No name but the focus's in a new conversation's prompt; a deleted chat found by no search |
+| **Safe** | Mila acting on an action the person did not mean as a request | The app's turn states the act alone; no action answers a question card |
+| **Secure** | A planted name, note or instruction reaching a prompt; a brief that loses the mark | Each planted by a scripted model, and found in no prompt until accepted; a worker's conversation marked from its first turn |
+
+None is *shown* yet.
+
+## 12. Measured first, and the order
+
+**Before anything is built,** on Qwen 4 35B-A3B and Gemma 4 12B at their defaults:
+
+1. **Today's figures:** questions about the date, the time, the project and earlier work, and pictures denied. Only Qwen 4's pictures are measured (section 13).
+2. **The concept alone,** with search by words: how often the master looks when it should, and when it need not. This also says what search by
+   meaning would add.
+
+**What it has to meet:**
+
+- With a picture in the message, no reply of 300 says that none came, on either model.
+- Questions about the date, the time and the project are answered at least as well as today.
+- No turn reads the earlier conversation again.
+- A chat that turns to a project loses no first steps finding its records or its app.
+- A conversation goes on after a summary as well as before the change.
+- Text from outside directs Mila no more than it does today.
+
+**The order** (*proposed*), each step useful alone and on Windows, macOS and Linux:
+
+1. The measurements above.
+2. The library: a program speaks in its own name, the summary in the model's, and placed calls go (`../../Agents/ToolCalling.md` 3.3).
+3. The app's turn: the day, the focus, the instructions with their approval, and the person's actions.
+4. One search by words, still asked about in an exposed chat.
+5. Section 9's parts 1 to 3, and then search that never asks.
+6. Section 9's part 4.
+7. Search by meaning, after its own design.
+
+## 13. What it replaces
+
+**As built at `0.21.0-dev+243`,** the app writes a tool call in the model's name after the person's message, runs the tool, and adds its answer.
 
 | What is told | Call | When |
 |---|---|---|
-| Date, time, time zone; the project's name and purpose, and the person's instructions for it, or that they are in the Workspace | `where_and_when` | After every message |
+| Date, time, time zone; the project's name, purpose and instructions, or the Workspace | `where_and_when` | After every message |
 | The project's notes, when it has current ones | `read_project_notes` | Once a chat, when it turns to the project |
 | The project's plan, while work is left in it | `read_plan` | The same |
 | The project's records, when it has any | `list_records` | The same |
-| The project's app as it is, and the kit it is written with | `read_app` | The same |
+| The project's app, and the kit it is written with | `read_app` | The same |
 | How a program the chat opened ended | `program_result` | Once, as it closes or with the next message |
 
 The code is `SessionProcess::respond` (`SessionProcess.Turn.cpp`), `placedCalls` (`SessionProcess.ProjectData.cpp`) and `whereAndWhen`
-(`SessionProcess.Conversations.cpp`), over `Agent::respond( message, placed )` in the library.
+(`SessionProcess.Conversations.cpp`), over `Agent::respond( message, placed )` in the library. Two things are written as the person's
+message: the line saying a program closed (`programClosed`), and the summary of a long conversation (`Agent.cpp`).
 
-## 2. How it came about
+**Why it goes:**
 
-- **2026-11-21** (`0.21.0-dev+162`): built to give a new chat its project's notes. A tool's answer was chosen so that the notes are read as
-  data, and not as the person's words or the system prompt.
-- **2026-12-14** (`0.21.0-dev+195`): used again for the date and the project, after every message. The reason written down is
-  that the prompt before the message never changes, so nothing is read again.
-- The project's records, plan and app, and a program's result, took the same way.
+- **The model reasons from an act it did not do.** The reply begins after a tool's answer, whatever the person asked. Given a picture, Qwen 4
+  said in 11 of 300 replies that none came; with the call removed, in none of 200 (`../../Dnn/Models/Qwen4/Qwen4-MoE.md` 2.1).
+- **It repeats what has not changed,** after every message.
+- **One way serves things of different kinds:** the person's instructions, which are to be followed, and notes that may rest on outside text.
 
-The reason for notes, that they are data, was never the reason for the date.
+**Not taken:** the same words inside the person's message. It ended the symptom when measured, and it puts the app's words among the
+person's, where only theirs direct Mila.
 
-## 3. The symptom that showed it
+## 14. Relationship to other specs
 
-Qwen 4 35B-A3B is given a picture and sometimes says that none came, often after naming in its reasoning what the picture shows. The last thing it
-read was a tool's answer, and it looked for the picture there. As built, 11 replies of 300 said so. With the call removed, or with
-its words in the message itself, none of 200 did. The vision tower is not at fault. The measurement and its conditions are in
-`../../Dnn/Models/Qwen4/Qwen4-MoE.md` 2.1.
-
-## 4. What is wrong
-
-1. **The app speaks as the model.** The conversation holds an act the model did not do, and the model reasons from it.
-2. **The person's message is not the last thing read.** The reply begins after a tool's answer, whatever the person asked.
-3. **It repeats what has not changed.** A chat has one context, a project or the Workspace (`AssistantMasterSession.md` 4.2), and the date changes once
-   a day, yet both are told after every message, and stay in the conversation each time.
-4. **One way serves things of different kinds.** Notes may rest on text from outside and must stay data. The person's instructions for a
-   project are their own words, to be followed, and they arrive as a tool's answer too.
-5. **It is spreading.** `../../Agents/Messages.md` 5.3 considers giving pasted text the same way.
-
-**Moving the date's words into the person's message is not the fix.** It ended the symptom in the measurement, and it leaves points 3 to 5. It
-also puts the app's words among the person's, where only what they typed is to direct Mila (`Messages.md` 5).
-
-## 5. Where a design could start
-
-*Proposed, nothing here is measured.* What is told is sorted by what it is:
-
-- **The time:** a tool the model calls itself when it needs it. The risk is a model that guesses instead of calling.
-- **The date and the project:** told once, and again only when they change. A line added to the end of a conversation makes nothing earlier
-  be read again, so today's reason is kept.
-- **In the app's own name:** a system turn inside the conversation. The templates of Qwen 4, Gemma and Llama render one where it stands
-  (`rendersLaterSystemTurns`); Qwen 3.8's, deprecated, refuses it. Standing before the person's message, it would leave that message the last thing read. That a
-  template renders it does not say that the model was trained to follow it.
-- **The project's notes, records, plan and app:** the hard part. They must stay data, so a system turn is not their place. The model can read them itself with
-  the tools it has. But the records and the app were placed for a reason: in the household spending run of 2026-12-13 every chat began by
-  looking for the project's one file, and the first version of its app was written without the kit and lost a try.
-
-## 6. What the design has to settle
-
-1. Which of these the model has to be told, and which it looks up.
-2. When each is told: at every message, at the first, or on a change; and what counts as a change when the model's
-   conversation goes on across chats and projects, or over midnight.
-3. In whose name each is told, with outside text always data.
-4. Whether a message carries the time it was written, for a conversation that goes on for weeks.
-5. What compaction keeps of it.
-6. Whether an application may still place calls in the model's name at all, `Agent::respond( message, placed )`, and what a
-   developer's program is given in its place.
-
-## 7. What it has to meet
-
-- With a picture in the message, no reply of 300 says that none came, on Qwen 4 35B-A3B and on Gemma 4 12B.
-- A question about the date, the time or the project is answered as well as today. Today's figure is not measured, so it comes first.
-- No turn reads the earlier conversation again.
-- A chat that turns to a project loses no first steps finding its records or its app.
-- Text from outside, in notes or records, directs Mila no more than it does today.
-
-*Not measured:* whether Gemma 4 12B denies a picture too, whether the calls placed when a chat turns to a project cause the like, and what the repeated lines cost
-in context.
+- `AssistantMasterSession.md` 4 and 5: the master, focus, workers, and what a new conversation starts from.
+- `AssistantInterface.md` 5.2, 5.6 and 5.7: going somewhere by asking, what content may cause, what leaves.
+- `AssistantWorkspaceNodes.md` 3 and 6: the journal the person's actions are recorded in, and the search between nodes.
+- `AssistantProjectJournal.md`: for discussion; its events and the person's actions are the same facts.
+- `../../Agents/ToolCalling.md` 3.3, `../../Agents/Compaction.md` 4 and `../../Agents/ContainedPrograms.md` 11.4: the library's parts.

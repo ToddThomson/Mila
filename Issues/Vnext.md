@@ -1495,6 +1495,8 @@ command and cannot show what its program will send, so it cannot meet the vision
 
 Checked 2026-12-26: Mila now has a loopback proxy of its own (`Networking/PublicProxy.ixx`, `ContainedPrograms.md` 11.4), which refuses private addresses; it filters no names, so the list and its question are what is left.
 
+2026-12-30: it is part 4 of how what leaves is held, `Specifications/Apps/Assistant/AssistantWhatTheModelIsTold.md` 9, and the only part that stops a downloaded package's script sending a project's files anywhere.
+
 `Specifications/Agents/ContainedPrograms.md` decision 11; an absence -- no allow list by host name @ 7cf45bdd
 
 ## Microsoft has not been told of three accesses MXC's policy accepts that no grant gives

@@ -61,8 +61,8 @@ This does not drain: what is not shown by the date is said in public, and is not
 **Success criteria for the four words:** for Mila Assistant, Chat, the inference server, the Python package, the model store and the library's agents, the
 component's spec lists what could make each word false there and the test that shows it holds; no connection is made with
 nothing approved, through a whole turn and for anything pasted, dropped or attached; the inference server as installed is reached from
-its own computer alone; only the words a person types direct Mila Assistant, and what it does after reading anything else is
-shown to them; a picture is decoded where it can reach nothing, on Windows, macOS and Linux; deleting a chat removes every copy
+its own computer alone; only the words a person types direct Mila Assistant, and the project they choose decides where it works, and what it does after
+reading anything else is shown to them; a picture is decoded where it can reach nothing, on Windows, macOS and Linux; deleting a chat removes every copy
 Mila kept of what was in it, or says which stay; no gap against the four words is left untriaged; and the website, the README files and the model store say plainly where any word
 does not hold: the lack of encryption first, while it lasts, and that older Windows, where the container cannot run, has no pictures and no commands.
 

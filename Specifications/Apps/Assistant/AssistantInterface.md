@@ -501,6 +501,9 @@ for them. They differ in what they can bring into a chat, so they are kept apart
   it. It runs without asking in a chat not yet exposed and is asked, with its words shown, in one that is. A match from
   an exposed chat, or from a file, exposes the chat that reads it. (Not `find`, which sits too close to `find_files`.)
 
+**To be replaced** (*decided* 2026-12-30, not built): `search_chats` and `search_records` become one search over the workspace, which also lists
+the projects without moving the pane (`AssistantWhatTheModelIsTold.md` 5). `open_place` stays, for taking the person somewhere.
+
 Whether models call them well, and do not call them when the person is only talking, is measured on Gemma 4 12B Q4_0
 before they are on by default, and on every model in a final run (`ToolCalling.md`'s working model; Llama's
 over-calling, 2026-10-25, may make its default differ). `search_chats` is also measured on what it is for: found, cited
@@ -648,7 +651,8 @@ harm.
 dropped or attached are outside content, however they arrive. Before, pasted text counted as the person's words, because the
 app could not tell it apart. Now a paste is a part of its own in the message, marked as pasted, and the mark
 survives storage, compaction and a change of model (`../../Agents/Messages.md` 5). A chat stored before the mark cannot say what was
-typed, so none of its messages counts as the person's words.
+typed, so none of its messages counts as the person's words. **Choosing a project decides where Mila works** (*decided* 2026-12-30); what else the
+person does in the window informs Mila, and none of it is permission (`AssistantWhatTheModelIsTold.md` 7).
 
 **The mark is on the chat, not on each passage.** What the model writes after reading something takes the least trust
 of what it read, so everything after the first exposure is exposed anyway. A mark on the chat survives storage,
@@ -697,12 +701,17 @@ clear. Tracking passages can come later if the questions prove too many.
 | The plan's tools | Run | Run |
 | `read_web_page`, `web_search` | Asked every time (5.7) | Asked every time |
 
+**Searching will never ask** (*decided* 2026-12-30, not built), since it sends nothing out. It waits until a conversation that has read outside
+content and looked beyond its project is refused a command with the network (`AssistantWhatTheModelIsTold.md` 9). Until then the two
+search rows stand.
+
 **One function decides what runs unasked** (`unaskedRule`, `Session/Src/Tools/Assistant.CallSituation.ixx`): given a call and
 where it was made, it names the rule that lets it run, or none, and none is asked. Each rule has a test beside the nearest
 call that is asked.
 
 **What reaches a new chat.** Nothing of a project goes in the system prompt, which is the same everywhere, so the prompt's
-start is reused. Each message is followed by a result the app places (`where_and_when`), holding the date, the time and
+start is reused. *Decided 2026-12-30, not built:* the app tells the day and the focus in its own name, with the project's instructions once the person
+has agreed to them, and the model reads the rest itself (`AssistantWhatTheModelIsTold.md` 4 and 6). *As built,* each message is followed by a result the app places (`where_and_when`), holding the date, the time and
 where the person is: a project's name and purpose, and the person's own instructions for it. The project's note is a
 result of its own (`read_project_notes`), placed after the first message that turns the chat to the project, and read as
 data. A note from an exposed chat **waits** on the project's page, in full and with
@@ -736,7 +745,7 @@ from the tool's declared needs, so a developer's program gets the same rule.
 |---|---|---|
 | `read_web_page` | The whole address | Asked each time. A redirect to another host, or from `https` to `http`, does not follow: it returns to the model, and going there is a new call and a new question. `http` is said to be unencrypted |
 | `web_search` | The exact words, and that they go to the search provider | Asked each time |
-| `run_command` with the network | The command, and that it can send anything from the folder to any address | Asked each time. The question cannot show what will be sent (`../../../Issues/Vnext.md`) |
+| `run_command` with the network | The command, and that it can send anything from the folder to any address | Asked each time. The question cannot show what will be sent; `AssistantWhatTheModelIsTold.md` 9 is how that is closed, *decided* 2026-12-30 and not built |
 | A link in a reply | The whole address, host first, or a `mailto:` address's recipient, subject and body, in full and never shortened | A click opens a sheet in the page with *Open* and *Cancel*, every time |
 | Listing and installing models | `AssistantOnboarding.md` 4.2 | Only on the person's press |
 | The window's proxy discovery | Nothing, because it stops | The window uses no network and looks for no proxy |
@@ -830,7 +839,8 @@ Chat's settings are its `Chat` area (ChatConfiguration.md 7). The folder and an 
 `resolveMilaFolder()` and `resolveMilaArea()`.
 
 **A project's name, purpose and instructions, its note and its records** reach a chat as results the app places after the
-person's message, never in the system prompt, which is the same everywhere (`AssistantMasterSession.md` 4.1).
+person's message, never in the system prompt, which is the same everywhere (`AssistantMasterSession.md` 4.1). What replaces those results is
+`AssistantWhatTheModelIsTold.md`.
 
 **Every lasting thing Mila derives is a record of one shape** (*proposed*, the vision's section 6), so `search_chats`, the
 drawers and deletion read one form:

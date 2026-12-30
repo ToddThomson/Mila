@@ -54,6 +54,10 @@ on Mila's hidden command desktop (`ContainedPrograms.md` 4.4) and wait there unt
    carries the result, since every turn places `program_result` for an ending the model has not read. A person who
    writes while Mila's own reply runs stops it and is answered at once, never refused.
 
+**To be changed** (*decided* 2026-12-30, not built): the model reads the app's line as the person's message, and the placed call as its own. The app is to
+say in its own name that the person closed the program and how it ended, and the model calls `program_result` itself for what it printed
+(`AssistantWhatTheModelIsTold.md` 7).
+
 The program's output reaches the model as a tool result, never as the person's words, and `run_program`'s own result
 already marked the chat as having read from outside, so nothing it prints is taken as an instruction from the person.
 

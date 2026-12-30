@@ -668,8 +668,8 @@ steps, the person approves or changes it in words, and the version before its fi
 *go back to before the restructure* is one restore.
 
 **The person's changes reach Mila when Mila looks.** A move in the explorer is not told to the chat; the next listing
-shows it, and the history says who made it. Telling the model of every change would cost a placed call each turn, so
-it is measured before it is proposed.
+shows it, and the history says who made it. Which of the person's actions Mila is told, with their next message, is
+`AssistantWhatTheModelIsTold.md` 7's; a file moved is not among them to begin with.
 
 ## 7. A chat's part in a project, and what it leaves
 

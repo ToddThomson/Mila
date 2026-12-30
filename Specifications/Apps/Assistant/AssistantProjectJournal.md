@@ -43,6 +43,8 @@ Journal   what the person reads in a project: entries, each an account written f
 - **Focus means work:** a message written there or a call that runs there. Looking at a project's page is not focus.
 - **Quiet means nobody is working.** A reply, a worker or a long session still running is not a gap.
 - **Work outlasts focus.** A worker still running in a project keeps its entry open after the person has moved on.
+- **The person's actions are the same facts** (*decided* 2026-12-30): focus among them. Which of them the model is told, and in whose name, is
+  `AssistantWhatTheModelIsTold.md` 7's.
 - **The record already has a place for these.** `AssistantWorkspaceNodes.md` 3's envelope holds them with `by: app` and
   `standing: fact`, each in the record of the node it happened in.
 

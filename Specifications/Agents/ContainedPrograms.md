@@ -481,7 +481,8 @@ Decided 2026-10-31 (off by default, in two steps):
     asks for each new one (their documentation, read 2026-10-31). Phase 3 asks per call, by the `network` argument.
     A list of hosts allowed per project, asked for each new host, follows it: MXC's rules match addresses only and
     no name (its networking document), so that list needs MXC's proxy mode and a proxy of Mila's own, measured
-    first (`Vnext.md`). Not chosen: the network on for every command, which lets any allowed command send what
+    first (`Vnext.md`). *Decided 2026-12-30* as part of how what leaves is held
+    (`../Apps/Assistant/AssistantWhatTheModelIsTold.md` 9), not built. Not chosen: the network on for every command, which lets any allowed command send what
     it reads.
 
 Decided 2026-11-17:
@@ -613,7 +614,8 @@ proxy of Mila's own** (decision 14), `Networking.PublicProxy`: one for each run 
 the Windows half of decision 14). Both platforms give a command the same network, public addresses only and only when asked, by
 different mechanisms. MXC's documentation for v1.1.0 (`docs/networking.md`, read 2026-12-02, not measured) has a proxy with
 no package identity, which Mila's would be, need `ingress.default: allow` and `hostLoopback: allow`, and calls it "intended
-primarily for development and debugging".
+primarily for development and debugging". The list of approved sites (decision 11) needs a proxy that decides by name on every platform, so what that
+setting opens on Windows has to be measured, and Linux's container is built with the proxy from the start.
 
 ### 11.5 The environment, the shell and the program folders
 

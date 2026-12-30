@@ -105,6 +105,11 @@ this design.
    The reply keeps its reasoning: it is the turn in progress, and clearing it is the failure `ModelFamilyParity.md` G3
    closed. The in-flight continuation is dropped, and the next round renders the conversation again.
 
+   **To be changed** (*decided* 2026-12-30, not built): the summary is the model's writing, so it stands in the model's own turn. The message being answered
+   and the pictures carried stay in the person's, and `kept`, with the note that turns were dropped, is said in the program's name. To check for each
+   family: a conversation that opens with the model's turn, and that no two turns of one voice meet. How well a conversation goes on is compared
+   before and after (`../Apps/Assistant/AssistantWhatTheModelIsTold.md` 10).
+
 7. **Report it** (section 6), and go on. If the prompt still does not fit, what happens today happens: the result is cut,
    or the message refused.
 

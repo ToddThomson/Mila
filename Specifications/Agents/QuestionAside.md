@@ -43,6 +43,8 @@ through `mila-session`, every chat given something to be named for was named: te
 
 ## 3. What it does not do
 
+- It does not pass for the person's words (*decided* 2026-12-30, not built): the question is a user turn because the templates answer only one, and its
+  first words are to say that the app is asking (`../Apps/Assistant/AssistantWhatTheModelIsTold.md` 3).
 - It is not a hidden turn. Nothing of it is stored with the chat, and the model never reads it again.
 - It does not run tools, and is not offered as a way to run them.
 - It is not compaction's summary, which replaces turns; it shares only the reading of the reply.

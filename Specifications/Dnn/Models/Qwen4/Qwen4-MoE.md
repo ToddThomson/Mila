@@ -193,7 +193,7 @@ With the tower in host memory (*measured* 2026-12-30, the deployment the library
 | No tools and a one-line prompt | 100 | 0 | 0 |
 | As built, and *You can see the pictures the user puts in a message.* | 300 | 1 | 2 |
 
-None of 200 against 11 of 300 is p = 0.004 (Fisher). So the tower and the numbers after a picture are not at fault, nor is the number of words that follow it. The last row treats the sign and not the cause. How the application tells a model such things is to be designed again (`../../../Apps/Assistant/AssistantWhatTheModelIsTold.md`). Not measured: Gemma 4 12B, and the calls placed
+None of 200 against 11 of 300 is p = 0.004 (Fisher). So the tower and the numbers after a picture are not at fault, nor is the number of words that follow it. The last row treats the sign and not the cause. How the application is to tell a model such things is designed and not built (`../../../Apps/Assistant/AssistantWhatTheModelIsTold.md`). Not measured: Gemma 4 12B, and the calls placed
 when a chat turns to a project.
 *Not done:* the real model against HuggingFace token for token, and a photograph.
 

@@ -169,3 +169,10 @@ Four questions for each of the slowest 50. None of them has been read with these
 - **When does it have to run?** At every commit, or overnight and when a calculation or a model's loading changes. Without the slowest 25 that run would have taken about 529 s (*arithmetic*).
 
 Some tests fail in every run for a reason outside the change, which hides a new failure: the Llama 3.1 package installed before versions were recorded, and the paused reply on a 12 GB card, both filed above.
+
+## A tool allowed for a chat stays allowed after the person moves to another project
+
+`Apps/Assistant/Session/Src/Implementation/SessionProcess.Conversations.cpp` (`beginChatIn`) @ c5e9651a
+
+Word: *safe*. A message written in another project ends the chat and begins a new one, while the model's conversation goes on. `beginChatIn` ends only the allowance for commands. *Allow for this chat* given to another tool is kept by the gate
+(`ToolGate::allowed_for_conversation_`), which only a new conversation clears, so it goes on into the next project's chat. Reading outside content still withdraws it. Read in the code, not run.

@@ -234,7 +234,9 @@ window draws; if any vector stays open, it is a grant like *Run*.
   description, as calls the app places (`placedCalls`), which the conversation does not draw as Mila's work. The kit is
   given once a conversation; `read_app` later gives the app alone. A version refused before it is loaded (no
   `kit.start`, a script never closed) costs none of the three tries, and one sent after the third is said to be
-  unchecked. The kit's refusal of an item page's `of` names the tabs' ids.
+  unchecked. The kit's refusal of an item page's `of` names the tabs' ids. *To be replaced* (*decided* 2026-12-30, not built): the app
+  places no calls, and the model finds the records and reads the app and its kit itself. That a chat loses no first steps by it is measured
+  (`AssistantWhatTheModelIsTold.md` 4 and 12).
 - **One tool writes it:** *proposed* `write_app`, taking the files that change. The window loads the new version in a
   hidden frame first and gives back what went wrong -- a script error, a part used wrongly, a data tool not named in
   `app.json`, nothing drawn -- as the tool's result. Only a version that loads replaces the shown one.
@@ -744,8 +746,8 @@ agreed.
 
 ### 12.3 Phase 2: conversation as the app's input
 
-**Step 6.** `ui/update-model-context` held by the session and given with the person's next message, as a passage of
-their turn and never in the system prompt; `show_in_app` (4.7) and the commands in `app.json`, delivered to the frame
+**Step 6.** `ui/update-model-context` held by the session and given with the person's next message, as outside content from the project's
+app: never as part of the person's words, and never in the app's own name (`AssistantWhatTheModelIsTold.md` 3; its form is settled in this step); `show_in_app` (4.7) and the commands in `app.json`, delivered to the frame
 as `tool-input` and `tool-result`; `ui/message` put in the input; `ui/open-link` through the window's own link sheet;
 the fixed controls in the kit. **Step 7,** measured as step 5 was: whether the model shows through the app's commands
 and rewrites the app only when it must.

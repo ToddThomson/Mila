@@ -172,7 +172,12 @@ built at `+156`.*
   the same path as a call the model made. A placed call of a tool not offered, or with arguments its parameters refuse,
   is the program's error, refused before the message joins. Each family renders the shape already, since it is the
   one a model's own call takes.
-  *Open:* whether a program should place calls in the model's name at all (`Apps/Assistant/AssistantWhatTheModelIsTold.md`).
+  **To be removed** (*decided* 2026-12-30, not built): a program does not write calls the model did not make. It gets a way to say something in its
+  own name in place of this, as a system turn before the person's message (*proposed* form), for facts it vouches for and never for text from
+  outside. The model reads anything else with calls of its own (`../Apps/Assistant/AssistantWhatTheModelIsTold.md` 3).
+- **To be added** (*decided* 2026-12-30, not built): a conversation that has read outside content and holds something from beyond what the
+  application gave it to work in is refused a call whose question cannot show everything that would leave, such as a command with the network. The
+  gate refuses it and nobody is asked (`../Apps/Assistant/AssistantWhatTheModelIsTold.md` 9). What counts as beyond is the application's to say.
 - **Not here:** a mark per passage, and what an application derives into a lasting record, which carries the mark by
   the application's own store (`Apps/Assistant/AssistantInterface.md` 8). A label does not stop a model from following what it
   read; what it can make happen is held by this check, which the model cannot talk its way past.
