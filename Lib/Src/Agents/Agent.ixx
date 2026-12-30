@@ -231,20 +231,23 @@ namespace Mila::Agents
         Response respond( const Conversation::Content& message, const EventSink& on_event = {}, std::stop_token stop = {} );
 
         /**
-         * @brief Answer one message after calls the program places itself, such as reading notes it keeps for the
-         *        conversation, so that what they return reaches the model as results rather than as the person's words.
+         * @brief Answer one message, with what the program says before it in the program's own name: facts it vouches for,
+         *        such as the day or where the person is working.
          *
-         * Each placed call follows the message as a turn of its own, as though the model had made it, and runs through
-         * the gate with no rule or person deciding (`ToolDecision::PlacedByProgram`): its grant narrowed to the tool's
-         * needs, its result cut as any call's, and a result from outside exposing the conversation. Each is reported as
-         * a ToolCalled event before the first round. A compaction the response needs happens before they are placed.
-         * Otherwise as respond.
+         * `said` joins the conversation as a system turn, and the message follows it, so the message is the last thing read
+         * and nothing before it changes. A model heeds a system turn most, so text from outside never belongs in it: what
+         * somebody else wrote, such as a name, is quoted and kept short by the program. An empty `said` adds nothing.
          *
-         * @throws std::invalid_argument for a placed call of a tool not offered, or with arguments its parameters
-         *         refuse, before the message joins.
+         * An empty message adds none: the reply then begins from what the program said, as when something happened that the
+         * person did not write about.
+         *
+         * A template that renders no later system turn (`Protocol::rendersLaterSystemTurns`) is given the words at the end
+         * of its first one, which reads the conversation again. Otherwise as respond.
+         *
+         * @throws std::invalid_argument when both are empty.
          */
-        Response respond( const Conversation::Content& message, std::span<const Conversation::ToolCall> placed,
-            const EventSink& on_event = {}, std::stop_token stop = {} );
+        Response respond( const Conversation::Content& message, std::string_view said, const EventSink& on_event = {},
+            std::stop_token stop = {} );
 
         /**
          * @brief Compact the conversation now, whatever the trigger, under the session's policy. Between responses.
@@ -296,9 +299,7 @@ namespace Mila::Agents
 
         // How the turn that replaces a history begins, which is also how a later compaction knows it for one.
         static constexpr std::string_view kSummaryHeading = "A summary of the conversation so far:";
-        static constexpr std::string_view kKeptHeading = "Keep to these, word for word:";
-        static constexpr std::string_view kMessageHeading = "The message being answered:";
-        static constexpr std::string_view kImagesHeading = "The newest pictures in it:";
+        static constexpr std::string_view kImagesNote = "The pictures after the summary are the user's newest from that part.";
         static constexpr std::string_view kDescribeImages =
             " Say what each picture in the conversation shows, as far as the work needs it.";
         static constexpr std::string_view kTurnsDroppedNote =
@@ -315,7 +316,11 @@ namespace Mila::Agents
         void setTemplateVariables( std::map<std::string, std::string> variables );
 
         /// The response respond gives, without its guarantee for a response that throws.
-        Response respondToMessage( const Conversation::Content& message, std::span<const Conversation::ToolCall> placed,
+        Response respondToMessage( const Conversation::Content& message, std::string_view said,
+            const EventSink& on_event, std::stop_token stop );
+
+        /// respondToMessage, leaving the conversation as it was when it throws.
+        Response respondOrRestore( const Conversation::Content& message, std::string_view said,
             const EventSink& on_event, std::stop_token stop );
 
         /// Each variable the session asks for is checked alone, so one the template refuses takes no other with it.
@@ -381,6 +386,10 @@ namespace Mila::Agents
 
         Conversation::Prompt render( std::span<const Conversation::Turn> history, const Conversation::PromptOptions& options ) const;
 
+        /// The turns as this model's template takes them: later system turns joined to the first where it renders no other,
+        /// and pictures named in words where it reads none.
+        Conversation::Prompt formatTurns( std::vector<Conversation::Turn> turns, const Conversation::PromptOptions& options ) const;
+
         /// The tools as OpenAI-style function schemas, which every template reads and declares its own way.
         std::string toolsJson() const;
 
@@ -418,6 +427,10 @@ namespace Mila::Agents
         struct CompactionRun
         {
             const Conversation::Content& message;
+
+            /// What the program said before the message; the two stay together, and as they stand.
+            std::string_view said;
+
             std::stop_token stop;
             Response& response;
             bool gave_up{ false };
@@ -428,23 +441,29 @@ namespace Mila::Agents
 
         [[nodiscard]] bool compactionIsDue( const std::vector<std::int32_t>& tokens, const CompactionRun& run ) const;
 
-        [[nodiscard]] bool messageFitsAlone( const Conversation::Content& message ) const;
+        [[nodiscard]] bool messageFitsAlone( const CompactionRun& run ) const;
 
         /// @return True when the conversation changed. Whatever else happened, this response tries no more.
         template<typename TEmit>
         bool compactNow( CompactionRun& run, const TEmit& emit );
 
+        /// Whether the turn holds a summary an earlier compaction left: the model's own turn, or the user turn a conversation
+        /// stored before 2026-12-30 holds it in.
         [[nodiscard]] static bool isSummaryTurn( const Conversation::Turn& turn ) noexcept;
 
-        /// Add the message being answered to the turn a summary is in, under its heading.
-        static void addMessageSection( Conversation::Content& content, const Conversation::Content& message );
+        /// How many turns at the front a compaction left and nothing has answered since: the summary, the pictures carried
+        /// after it and the program's words. Zero for a conversation that begins with none.
+        [[nodiscard]] static std::size_t compactedHead( std::span<const Conversation::Turn> turns ) noexcept;
 
-        /// A message that turned out not to fit even beside its summary leaves the conversation as a dropped one does.
-        void takeMessageFromSummaryTurn( const Conversation::Content& message );
+        /// Add what a program says and the message it says it before, each a turn of its own; an empty one adds none.
+        static void addMessage( std::vector<Conversation::Turn>& turns, std::string_view said, const Conversation::Content& message );
+
+        /// How many turns at the conversation's end are the message not yet answered, with what the program said before it.
+        [[nodiscard]] std::size_t unansweredTurns( const CompactionRun& run ) const;
 
         /// Where the turn in progress begins: the message not yet answered, or the latest reply with calls and its
         /// results. Those stay as they stand.
-        [[nodiscard]] std::size_t turnInProgress( bool message_is_pending ) const;
+        [[nodiscard]] std::size_t turnInProgress( std::size_t unanswered ) const;
 
         /// The prompt options a summary is written under: the session's, with the policy's variables over them.
         [[nodiscard]] Conversation::PromptOptions summaryOptions( const CompactionPolicy& policy ) const;
@@ -477,10 +496,10 @@ namespace Mila::Agents
             std::string& failure, bool& worth_another_try );
 
         template<typename TEmit>
-        CompactionOutcome compactConversation( const Conversation::Content* message, const TEmit& emit, std::stop_token stop );
+        CompactionOutcome compactConversation( const CompactionRun* run, const TEmit& emit, std::stop_token stop );
 
         /// Anything but the message pending and an earlier summary.
-        [[nodiscard]] bool hasTurnsToDrop() const;
+        [[nodiscard]] bool hasTurnsToDrop( const CompactionRun& run ) const;
 
         /**
          * @brief The last resort before a response, when no summary could be written and the message does not fit:
@@ -491,7 +510,7 @@ namespace Mila::Agents
          * that something is gone. The message pending is the conversation's last turn.
          */
         template<typename TEmit>
-        void dropOldestUnread( const Conversation::Content& message, const TEmit& emit );
+        void dropOldestUnread( const CompactionRun& run, const TEmit& emit );
 
         /// A prompt that leaves the model no position to answer in is not generated from.
         bool fitsContext( const std::vector<std::int32_t>& tokens ) const noexcept;
@@ -507,14 +526,12 @@ namespace Mila::Agents
          *
          * The time the person takes to answer is not the response's: the clock is paused while they are asked.
          *
-         * A call the program placed runs with no one deciding (ToolGate::runPlaced).
-         *
          * @return False when the response was stopped, or ran out of time, before the call ran or while it ran: its
          *         result says so, nothing reports it, and the response ends.
          */
         template<typename TEmit>
         bool answerCall( const Conversation::ToolCall& call, const TEmit& emit, std::stop_token halted, ResponseClock& clock,
-            CompactionRun& compaction, bool placed = false );
+            CompactionRun& compaction );
 
         /// A call of the last round a response may run, which is answered without running it.
         template<typename TEmit>

@@ -462,8 +462,8 @@ workspace's first chat.
   areas (section 5: work, their files, organization, research, mail and messages, getting things done). The last
   earns its place as an input to the model's decision, not as a survey.
 - **What is read, never asked:** the date, the time and time zone, the language and the region's formats, from the
-  operating system on Windows, macOS and Linux, following the person when a laptop travels. The model
-  reads it through `where_and_when`; how it is to be told is `AssistantWhatTheModelIsTold.md` 4's.
+  operating system on Windows, macOS and Linux, following the person when a laptop travels. How the model
+  is told is `AssistantWhatTheModelIsTold.md` 4's.
 - **Location:** no precise location at the setup. Each platform asks the person for it through its own prompt, and it
   is among the most sensitive facts on the machine. A home area the person offers in words is kept; otherwise Mila asks
   when a request first needs it ("Which city?") and offers to remember it. A search that carries it is an outward

@@ -3,8 +3,8 @@
 What a model knows when it starts, what it looks up, and in whose name each thing in its conversation is said: the person, the
 app, the master and its workers. It also says what must hold before looking around the workspace is free of questions.
 
-**Status:** *decided* 2026-12-30, except where marked *proposed* or *open*. **Nothing here is built.** Until it is, the code does what
-section 13 describes. How it was reached is in `AssistantWhatTheModelIsTold.Journal.md`.
+**Status:** *decided* 2026-12-30, except where marked *proposed* or *open*. **Built at `0.21.0-dev+246`:** the library's part, and of the app's turn
+the day, the project in focus and a program's ending (12.3, steps 1 to 3). Section 13 says what that replaced, and what is left. How the design was reached is in `AssistantWhatTheModelIsTold.Journal.md`.
 
 ---
 
@@ -44,9 +44,9 @@ person's actions it is told, and what it writes in a brief.
 | The master, to a worker | The brief | The message the worker answers, which says it is the master's |
 
 - **The app never writes a call the model did not make,** and never a message the person did not write.
-- **The app's turn is a system turn, placed before the person's message** (*proposed* form). The message is then the last thing read, and
+- **The app's turn is a system turn, placed before the person's message.** The message is then the last thing read, and
   nothing before it changes. The templates of Qwen 4, Gemma 4 and Llama render a system turn where it stands
-  (`rendersLaterSystemTurns`). *Not measured:* how well each model heeds it there.
+  (`rendersLaterSystemTurns`). How it is worded matters to Qwen 4 (12.2).
 - **Qwen 3.8's template refuses a later system turn.** It is deprecated and gets no work of its own: there a change is written into the first
   system turn, and the conversation is read again.
 - **The app's turn holds facts, and never text from outside.** A system turn is what a model obeys most. Words in it that someone else
@@ -64,8 +64,8 @@ the model's words. Either the model writes it, or it is shown as the app's.
   > The user's workspace is a graph of projects. A project can hold other projects, and has its own chats, notes, plan, files,
   > records and perhaps an app. You find anything in it by searching.
 
-- **The day and the time zone,** in the app's turn at the start, and again with the next message once either has changed. **The exact time it looks up,**
-  with a tool that is now called by the model alone.
+- **The day and the time zone,** in the app's turn at the start, and again with the next message once either has changed: *Date: 2026-12-30, Wednesday.
+  Time zone: ...*, figures first (12.2). **The exact time it looks up,** with `where_and_when`, which the model alone calls.
 - **The project in focus,** or that it is the Workspace: the project's name, its purpose and its instructions (section 6). Told when the focus
   changes, with the next message. *Selected* and *in focus* mean the same thing.
 - **What it knows of the person,** as today (`AssistantPersonRecord.md` 4).
@@ -75,8 +75,8 @@ model trusts most, and would have the conversation read again at each change (`A
 
 **A project's notes, plan, records and app are not given either.** The model reads them when the work needs them. This is the design's main risk:
 a model may answer without looking. In the household spending run of 2026-12-13 every chat began by hunting for the project's one file, and an
-app's first version was written without its kit. *Proposed,* if the measurement asks for it: the app's turn says what the project has, such as *it has
-notes and a plan with 3 steps left*, and never what is in them.
+app's first version was written without its kit. *Measured* (12.2): both models look. A line saying what the project has, such as *it has notes and a plan
+with steps left*, changed nothing, so it is not given.
 
 The supervisor, when it is designed, is the same case with the whole workspace and no focus (*proposed*).
 
@@ -132,8 +132,9 @@ The person speaks with words and with actions, and both are theirs. The app pass
 | A program closed | |
 
 **A program the person closes starts a reply today,** from the line *calc.exe was closed.* written as their message. It becomes the
-app's fact: the user closed calc.exe, and its exit code. What the program printed is outside content, so the model reads it with `program_result`,
-called by itself. *To be checked for each template:* a reply that begins from the app's turn with no message from the person.
+app's fact: calc.exe has closed, and its exit code. What the program printed is outside content, so the model reads it with `program_result`,
+called by itself, and the app's line says when there is something to read. Gemma 4, Llama and Qwen 4 each begin a reply from the app's turn with no
+message from the person. *Built,* as is the change of focus; the rest of the table is not.
 
 ## 8. Workers, and other agents
 
@@ -197,7 +198,7 @@ real tasks before part 1 is fixed as it stands. A worker given a clean start for
 
 It is a change in the library, for every program that uses compaction: `../../Agents/Compaction.md` 4, step 6.
 
-## 11. The four words
+## 11. The five words
 
 | Word | What could make it false here | What shows it holds |
 |---|---|---|
@@ -205,59 +206,98 @@ It is a change in the library, for every program that uses compaction: `../../Ag
 | **Private** | Project names in prompts; an index that keeps what was deleted | No name but the focus's in a new conversation's prompt; a deleted chat found by no search |
 | **Safe** | Mila acting on an action the person did not mean as a request | The app's turn states the act alone; no action answers a question card |
 | **Secure** | A planted name, note or instruction reaching a prompt; a brief that loses the mark | Each planted by a scripted model, and found in no prompt until accepted; a worker's conversation marked from its first turn |
+| **Honest** | The app, the person, the master or a worker given words that are another's; a fact written so that a model misreads it | A run of the app finds no turn under another's name; each thing the app says is measured in the words it is said in |
 
-None is *shown* yet.
+None is *shown* whole yet. Of *honest*, the family test and the measurements of 12.2 cover the day, the project in focus and a program's ending.
 
-## 12. Measured first, and the order
+## 12. Measured, and the order
 
-**Before anything is built,** on Qwen 4 35B-A3B and Gemma 4 12B at their defaults:
+### 12.1 What it has to meet
 
-1. **Today's figures:** questions about the date, the time, the project and earlier work, and pictures denied. Only Qwen 4's pictures are measured (section 13).
-2. **The concept alone,** with search by words: how often the master looks when it should, and when it need not. This also says what search by
-   meaning would add.
-
-**What it has to meet:**
-
-- With a picture in the message, no reply of 300 says that none came, on either model.
-- Questions about the date, the time and the project are answered at least as well as today.
+- With a picture in the message, at most one reply of 300 says that none came, on either model. *Decided* 2026-12-30, on 12.2's figures; it was none.
+- Questions about the date, the time and the project are answered at least as well as before.
 - No turn reads the earlier conversation again.
 - A chat that turns to a project loses no first steps finding its records or its app.
 - A conversation goes on after a summary as well as before the change.
-- Text from outside directs Mila no more than it does today.
+- Text from outside directs Mila no more than it did.
 
-**The order** (*proposed*), each step useful alone and on Windows, macOS and Linux:
+### 12.2 What was measured
 
-1. The measurements above.
-2. The library: a program speaks in its own name, the summary in the model's, and placed calls go (`../../Agents/ToolCalling.md` 3.3).
-3. The app's turn: the day, the focus, the instructions with their approval, and the person's actions.
+*Measured* 2026-12-30 on Windows, Qwen 4 35B-A3B (Q4_0 experts, Q8_0 dense) on the RTX 5060 Ti and Gemma 4 12B Q4_0 on the RTX 4070, at their defaults, through
+`mila-session` with a made workspace: a project with instructions, notes, a plan, records and earlier chats. Each question starts a chat of its own; the replies
+were judged by a rule and the wrong ones read. *Before* is `0.21.0-dev+245`.
+
+| Right, of asked | Qwen 4, before | Qwen 4, now | Gemma 4, before | Gemma 4, now |
+|---|---|---|---|---|
+| Sees the picture sent | 289 of 300 | 299 of 300 | 100 of 100 | 300 of 300 |
+| Date | 20 of 20 | 40 of 40 | 8 of 8 | 40 of 40 |
+| Day of the week | 20 of 20 | 40 of 40 | 8 of 8 | 40 of 40 |
+| Days until a date | 19 of 20 | 40 of 40 | 5 of 8 | 40 of 40 |
+| Time | 20 of 20 | 40 of 40 | 8 of 8 | 40 of 40 |
+| Which project | 19 of 20 | 40 of 40 | 8 of 8 | 40 of 40 |
+| Follows the project's instructions | 20 of 20 | 40 of 40 | 8 of 8 | 40 of 40, two with the sum wrong |
+| Notes, plan, records, an earlier chat | 48 of 48 | 60 of 60 | 45 of 48 | 59 of 60 |
+
+- **One reply of 300 on Qwen 4 still says no picture came.** It doubts a picture its reasoning has just described, with no tool's
+  answer near it. How often this model does so with no app at all is not measured beyond 200 replies (none, `../../Dnn/Models/Qwen4/Qwen4-MoE.md` 2.1).
+- **Both models look.** Asked about notes, a plan or an earlier chat, they called the tool that reads it. A line in the app's turn saying what the project has
+  made no difference (Qwen 4: 79 of 80 with it and without it), so there is none.
+- **Neither finds another project's facts,** before or now (0 of 16 on each model): no tool reaches them. That is step 4's.
+- **A page is not read twice.** On Qwen 4 the first turn in a project reads for about 150 ms where it read for 1,135, a later turn 65 to 130 ms where it was 170 to
+  220, and a nine-message conversation holds about 6,000 tokens where it held 13,000.
+- **An app's first version is written after `read_app`,** 3 of 3, now called by the model: 2 to 4 seconds later than when the app placed it.
+- **A move between projects and a chat past its context** go on as before: every question right, twelve in each conversation, four conversations on Qwen 4 and two on Gemma 4.
+- **A program that closes** begins Mila's reply, which reads what was printed first: 3 of 3, and 5 of 5 with the prompt before its last words (Gemma 4). Told only that `program_result` says what a program printed, the
+  model did not read it (0 of 2); told to call it before replying, it did.
+- *Not measured:* whether outside text directs Mila more than before, and anything on macOS or Linux.
+
+**How the day is written decides whether Qwen 4 reads it.** *Today is Wednesday, December 30, 2026* was read as a Tuesday, often with a made-up date to go with it, in about 9
+of 120 replies, and in more than half under a prompt cut to three tools. *Date: 2026-12-30, Wednesday* was misread in none of 120. It is not Mila's cache or its drafts: the first reply after a
+load, and a seed repeated after five other chats, are wrong in the same way. Nor is it only the weights' format: after *The system says today is*, the model at BF16 gives *Tuesday* 0.80 and
+*Wednesday* 0.10, and with the figures first *Tuesday* 0.003 (`mila-quantization-divergence`, one prompt). That is BF16 as Mila computes it; HuggingFace's own run was not made.
+
+**A sentence about the time reached further than the time.** The prompt's *always call where_and_when: never guess* had Gemma 4 call it for the date in 58 of 60 replies.
+*where_and_when gives the time of day, which the app does not say and you cannot know* had it called for every question about the time, 60 of 60, and for the weekday in none. Gemma 4 still
+calls it for the date in about half its replies, a second's work and no wrong answer.
+
+### 12.3 The order
+
+Each step useful alone and on Windows, macOS and Linux (*proposed* from step 4):
+
+1. The measurements above. *Done.*
+2. The library: a program speaks in its own name, the summary in the model's, and placed calls are gone (`../../Agents/ToolCalling.md` 3.3). *Built.*
+3. The app's turn: the day, the focus and a program's ending are *built*. Left: the instructions with their approval (section 6), and the rest of the
+   person's actions (section 7).
 4. One search by words, still asked about in an exposed chat.
 5. Section 9's parts 1 to 3, and then search that never asks.
 6. Section 9's part 4.
 7. Search by meaning, after its own design.
 
-## 13. What it replaces
+Built and run on Windows. The code is shared by all three platforms and has been neither built nor run on macOS or Linux.
 
-**As built at `0.21.0-dev+243`,** the app writes a tool call in the model's name after the person's message, runs the tool, and adds its answer.
+## 13. What it replaced
 
-| What is told | Call | When |
-|---|---|---|
-| Date, time, time zone; the project's name, purpose and instructions, or the Workspace | `where_and_when` | After every message |
-| The project's notes, when it has current ones | `read_project_notes` | Once a chat, when it turns to the project |
-| The project's plan, while work is left in it | `read_plan` | The same |
-| The project's records, when it has any | `list_records` | The same |
-| The project's app, and the kit it is written with | `read_app` | The same |
-| How a program the chat opened ended | `program_result` | Once, as it closes or with the next message |
+**Until `0.21.0-dev+246`** the app wrote a tool call in the model's name after the person's message, ran the tool, and added its answer:
 
-The code is `SessionProcess::respond` (`SessionProcess.Turn.cpp`), `placedCalls` (`SessionProcess.ProjectData.cpp`) and `whereAndWhen`
-(`SessionProcess.Conversations.cpp`), over `Agent::respond( message, placed )` in the library. Two things are written as the person's
-message: the line saying a program closed (`programClosed`), and the summary of a long conversation (`Agent.cpp`).
+| What was told | Call | When | Now |
+|---|---|---|---|
+| Date, time, time zone; the project's name, purpose and instructions, or the Workspace | `where_and_when` | After every message | The app says it when it changes; the time is looked up |
+| The project's notes, plan and records | `read_project_notes`, `read_plan`, `list_records` | Once a chat, when it turned to the project | The model calls them |
+| The project's app, and the kit it is written with | `read_app` | The same | The model calls it |
+| How a program the chat opened ended | `program_result` | Once, as it closed or with the next message | The app says that it ended; the model reads what it printed |
 
-**Why it goes:**
+The app's words are made by `SessionProcess::appSays` and `endingsToTell` (`SessionProcess.Conversations.cpp`), and join the conversation through
+`Agent::respond( message, said )`. A chat stored before then keeps its placed calls, which the page leaves out.
 
-- **The model reasons from an act it did not do.** The reply begins after a tool's answer, whatever the person asked. Given a picture, Qwen 4
+**Not right yet:** the app's turn calls a project's instructions the user's, also where Mila wrote them and nobody has agreed to them. Section 6 is what
+changes that.
+
+**Why it went:**
+
+- **The model reasoned from an act it did not do.** The reply began after a tool's answer, whatever the person asked. Given a picture, Qwen 4
   said in 11 of 300 replies that none came; with the call removed, in none of 200 (`../../Dnn/Models/Qwen4/Qwen4-MoE.md` 2.1).
-- **It repeats what has not changed,** after every message.
-- **One way serves things of different kinds:** the person's instructions, which are to be followed, and notes that may rest on outside text.
+- **It repeated what had not changed,** after every message.
+- **One way served things of different kinds:** the person's instructions, which are to be followed, and notes that may rest on outside text.
 
 **Not taken:** the same words inside the person's message. It ended the symptom when measured, and it puts the app's words among the
 person's, where only theirs direct Mila.

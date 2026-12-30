@@ -49,7 +49,15 @@ namespace Mila::Assistant
 
     ContentSource sourceOf( Role role )
     {
-        return role == Role::Assistant ? ContentSource::Model : role == Role::Tool ? ContentSource::Tool : ContentSource::Typed;
+        switch ( role )
+        {
+            case Role::System:    return ContentSource::Program;
+            case Role::Assistant: return ContentSource::Model;
+            case Role::Tool:      return ContentSource::Tool;
+            case Role::User:      break;
+        }
+
+        return ContentSource::Typed;
     }
 
     nlohmann::json contentToJson( const Content& content, Role role, const std::string& chat, ChatPictures& pictures )

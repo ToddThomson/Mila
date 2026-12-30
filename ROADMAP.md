@@ -51,19 +51,21 @@ on the agents API. The inference server stays as it is in this release, on the b
 is what survives its rebuild -- a published server, correct replies, and defaults read from the model. Choosing a
 deployment's features, use cases and that rebuild are v0.22.0's (**Future**, below).
 
-**Mila is local, private, safe and secure, and this release has to make each word true.** v0.21.0 ships only when each of the
-four holds for everything it ships, or its public words say plainly where one does not (`MilaVision.md` 12.1). *Local*: nothing
+**Mila is local, private, safe, secure and honest, and this release has to make each word true.** v0.21.0 ships only when each of the
+five holds for everything it ships, or its public words say plainly where one does not (`MilaVision.md` 12.1). *Local*: nothing
 leaves the computer unless the person approves that specific thing. *Private*: a person can see, trace and delete what Mila
 holds about them. *Secure*: what Mila reads cannot make it act against them. *Safe*: they can see what it did and, where
-possible, undo it. A word counts as true when a test shows it, component by component, and each component's spec names the test.
+possible, undo it. *Honest*: Mila says only what happened, admits what it does not know, never speaks for the person or the model, and shows
+where what it says came from; that is earned by what it does, never claimed ahead of it. A word counts as true when a test shows it, component by component, and each component's spec names the test.
 This does not drain: what is not shown by the date is said in public, and is not quietly dropped.
 
-**Success criteria for the four words:** for Mila Assistant, Chat, the inference server, the Python package, the model store and the library's agents, the
+**Success criteria for the five words:** for Mila Assistant, Chat, the inference server, the Python package, the model store and the library's agents, the
 component's spec lists what could make each word false there and the test that shows it holds; no connection is made with
 nothing approved, through a whole turn and for anything pasted, dropped or attached; the inference server as installed is reached from
 its own computer alone; only the words a person types direct Mila Assistant, and the project they choose decides where it works, and what it does after
 reading anything else is shown to them; a picture is decoded where it can reach nothing, on Windows, macOS and Linux; deleting a chat removes every copy
-Mila kept of what was in it, or says which stay; no gap against the four words is left untriaged; and the website, the README files and the model store say plainly where any word
+Mila kept of what was in it, or says which stay; no step, file or change shows as done that the record does not hold, no turn stands under another's name, every page and chat a
+reply names is one Mila read, and how often a model's own words are untrue is measured on each model Mila Assistant offers and published; no gap against the five words is left untriaged; and the website, the README files and the model store say plainly where any word
 does not hold: the lack of encryption first, while it lasts, and that older Windows, where the container cannot run, has no pictures and no commands.
 
 **Once it is set, the date is fixed and the scope drains, except for *The Desktop Agent*.** What has not landed by then

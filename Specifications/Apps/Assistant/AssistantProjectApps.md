@@ -228,15 +228,10 @@ window draws; if any vector stays open, it is a grant like *Run*.
 
 - **In a session, when the person asks,** or when Mila offers and the person agrees (whether Mila may make one unasked is
   question D). The model has the project's data tools to look at what there is, and the kit's description.
-  *Decided 2026-12-13* (a household spending test run: Mila should not need to find the project's data source, and the
-  kit's details came late): a new chat in a project is given, after its first message, the
-  project's records (the newest twenty) and, where the chat may change the app, the app as it is with the kit's
-  description, as calls the app places (`placedCalls`), which the conversation does not draw as Mila's work. The kit is
-  given once a conversation; `read_app` later gives the app alone. A version refused before it is loaded (no
-  `kit.start`, a script never closed) costs none of the three tries, and one sent after the third is said to be
-  unchecked. The kit's refusal of an item page's `of` names the tabs' ids. *To be replaced* (*decided* 2026-12-30, not built): the app
-  places no calls, and the model finds the records and reads the app and its kit itself. That a chat loses no first steps by it is measured
-  (`AssistantWhatTheModelIsTold.md` 4 and 12).
+  The model finds the project's records itself, and reads the app as it is with the kit's description with `read_app` before it writes one
+  (`AssistantWhatTheModelIsTold.md` 4). The kit is given once a conversation; `read_app` later gives the app alone. A version refused before it is
+  loaded (no `kit.start`, a script never closed) costs none of the three tries, and one sent after the third is said to be
+  unchecked. The kit's refusal of an item page's `of` names the tabs' ids.
 - **One tool writes it:** *proposed* `write_app`, taking the files that change. The window loads the new version in a
   hidden frame first and gives back what went wrong -- a script error, a part used wrongly, a data tool not named in
   `app.json`, nothing drawn -- as the tool's result. Only a version that loads replaces the shown one.

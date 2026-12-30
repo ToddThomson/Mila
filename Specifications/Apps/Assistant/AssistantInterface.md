@@ -710,11 +710,10 @@ where it was made, it names the rule that lets it run, or none, and none is aske
 call that is asked.
 
 **What reaches a new chat.** Nothing of a project goes in the system prompt, which is the same everywhere, so the prompt's
-start is reused. *Decided 2026-12-30, not built:* the app tells the day and the focus in its own name, with the project's instructions once the person
-has agreed to them, and the model reads the rest itself (`AssistantWhatTheModelIsTold.md` 4 and 6). *As built,* each message is followed by a result the app places (`where_and_when`), holding the date, the time and
-where the person is: a project's name and purpose, and the person's own instructions for it. The project's note is a
-result of its own (`read_project_notes`), placed after the first message that turns the chat to the project, and read as
-data. A note from an exposed chat **waits** on the project's page, in full and with
+start is reused. The app tells the day and the focus in its own name, before the person's message and only when they
+have changed: a project's name and purpose, and the person's own instructions for it. The model reads the rest itself, the project's note with
+`read_project_notes`, as data (`AssistantWhatTheModelIsTold.md` 4). *Decided 2026-12-30, not built:* instructions are told only once the person has agreed to
+them (its section 6). A note from an exposed chat **waits** on the project's page, in full and with
 where it came from, until the person accepts it. Accepting lets it reach new chats and removes no label: a chat given a
 marked note starts exposed.
 
@@ -913,7 +912,8 @@ in each project; `exposure`, what it read from outside (5.6); and `links_opened`
   `chats`, `project`, `time`, `decided`). The field keeps the name it had when a project was offered on a card; a chat
   stored before 2026-11-28 may hold other states, drawn as not made.
 - `note_understanding`: `note` ({`id`, `state` `current` or `waiting`}); `read_project_notes`: `given` ({`id`,
-  `derived_from`}, or null when there was no note), and `placed` true when the app made the call.
+  `derived_from`}, or null when there was no note). A chat stored before `0.21.0-dev+246` may hold calls with `placed` true, which the app
+  made and the transcript leaves out.
 
 **Call ids are a chat's own:** a chat opened again numbers its calls on from the highest it holds.
 

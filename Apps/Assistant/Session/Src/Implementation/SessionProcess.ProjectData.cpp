@@ -101,8 +101,8 @@ namespace Mila::Assistant
             text += "app.json:\n" + read[ "app_json" ].dump( 2 ) + "\n\napp.html:\n" + read[ "app_html" ].get<std::string>() + "\n\n";
         }
 
-        // The kit is given once a conversation, at its start (placedCalls): read again with every look at the app, the
-        // same description would fill the conversation again each time.
+        // The kit is given once a conversation, with the first look at the app: read again with every look, the same
+        // description would fill the conversation again each time.
         if ( read[ "kit_description" ].is_string() && kit_given_in_ != conversation_id_ )
         {
             text += read[ "kit_description" ].get<std::string>();
@@ -110,7 +110,7 @@ namespace Mila::Assistant
         }
         else if ( read[ "kit_description" ].is_string() )
         {
-            text += "The kit's description was given at the start of this chat.";
+            text += "The kit's description was given earlier in this chat.";
         }
 
         // With no app there are only Mila's own words here, and a chat that read nothing else has read nothing from outside.
@@ -213,49 +213,6 @@ namespace Mila::Assistant
         }
 
         return false;
-    }
-
-    std::vector<ToolCall> SessionProcess::placedCalls() const
-    {
-        // Once a chat, the first time it turns to the project, not again while the chat stays with it.
-        if ( conversation_project_.empty() || introduced_projects_.contains( conversation_project_ ) )
-        {
-            return {};
-        }
-
-        const auto offered = [ this ]( std::string_view name ) { return session().gate().find( name ) != nullptr; };
-        std::vector<ToolCall> placed;
-
-        if ( offered( WorkspaceTools::kReadProjectNotesName )
-            && projects_.understanding( conversation_project_ ).value( "current", nlohmann::json( nullptr ) ).is_object() )
-        {
-            placed.push_back( ToolCall{ std::string( WorkspaceTools::kReadProjectNotesName ), "{}" } );
-        }
-
-        // Where its plan stands, while there is work left in it.
-        if ( offered( TaskPlan::kReadName ) && plan_.steps.unfinished() )
-        {
-            placed.push_back( ToolCall{ std::string( TaskPlan::kReadName ), "{}" } );
-        }
-
-        // What the project's data is, known from the start rather than found: in the household spending run
-        // (2026-12-13) every chat began by looking for the one file the project was made from ("Mila should not need to
-        // find the data source for this project").
-        if ( offered( "list_records" ) && hasRecords() )
-        {
-            placed.push_back( ToolCall{ "list_records", std::format( "{{\"limit\":{}}}", kRecordsPlaced ) } );
-        }
-
-        // The app as it is and the kit it is written with, before any version is written: the same run wrote its first
-        // version with no kit, read the kit only when refused, and spent a try on it (the details came too late). A project
-        // that has not worked on files yet has no app, and the call would only be refused.
-        if ( offered( AppChanges::kReadName ) && offered( AppChanges::kChangeName )
-            && !focusRefusal( AppChanges::kReadName, false ).has_value() )
-        {
-            placed.push_back( ToolCall{ std::string( AppChanges::kReadName ), "{}" } );
-        }
-
-        return placed;
     }
 
     bool SessionProcess::hasRecords() const

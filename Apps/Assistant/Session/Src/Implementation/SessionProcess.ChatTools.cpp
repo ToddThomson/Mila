@@ -678,7 +678,7 @@ namespace Mila::Assistant
             prompt += "\n\n" + person_view_;
         }
 
-        // The project in focus is told after each message (whereAndWhen), never here: the conversation moves between
+        // The project in focus is told before a message once it changed (appSays), never here: the conversation moves between
         // projects, and the prompt before it must not change when it does (AssistantMasterSession.md 4.1).
         return prompt;
     }

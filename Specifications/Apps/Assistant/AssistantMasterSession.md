@@ -95,8 +95,8 @@ Device: one model, one cache. The master preempts; a parked session's state is s
   (`AssistantProjects.md` 3: every change is recorded, whoever made it), with the chat as its source.
 - Moving between projects never changes the model's conversation, so it never reads anything again. The model's
   context holds the master session, and a new focus is told at its end, so the prompt before it never changes. The chat, the
-  record the person sees, is another matter (4.2). **The app tells it in its own name, before the person's message** (*decided*
-  2026-12-30, not built, `AssistantWhatTheModelIsTold.md` 3 and 4); as built it is `where_and_when`, placed after the message.
+  record the person sees, is another matter (4.2). **The app tells it in its own name, before the person's message**, when it
+  changes (`AssistantWhatTheModelIsTold.md` 3 and 4).
 - **The master knows the concept of its world and searches for the rest** (*decided* 2026-12-30, `AssistantWhatTheModelIsTold.md` 4 and 5).
 - The master has heard about every project the person talked about in the chat, which is right: it is the person's
   conversation. A worker knows what the master gives it (4.3), and the records are kept apart, each project session holding
@@ -506,7 +506,7 @@ Each phase leaves a working Mila Assistant on Windows, macOS and Linux (Linux's 
    **Status (2026-12-14):** step 1's session side built, on Windows: chats in a new `Chats` folder, in no project,
    `Conversations` left unread; an earlier chat opens to be read; *New chat* and a quiet gap of four hours (a starting
    value) end the chat; `turn.send` carries `focus`, which gives the master the project's folder and tools, the
-   project's own words placed with `where_and_when` after the message; `move_chat`, `move_to_project`, `chat_on_hold`,
+   project's own words told by the app (`AssistantWhatTheModelIsTold.md` 4); `move_chat`, `move_to_project`, `chat_on_hold`,
    the held chat and requests retired. **Page (2026-12-15):** the bar goes on with the one conversation wherever the
    person writes, the message staying on the page it was written on, its focus; an earlier chat opens to be read, and
    what is written there goes on in the current chat; *New chat* begins one in no project; *Chats* lists the current

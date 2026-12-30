@@ -23,6 +23,7 @@ import Assistant.ProjectPlan;
 import Assistant.ProjectStore;
 import Assistant.ProjectsFolder;
 import Assistant.WorkspaceFolder;
+import Assistant.WorkspaceTools;
 import Assistant.ExposureRecord;
 import Assistant.MemoryHolder;
 import Assistant.MilaLicense;
@@ -37,6 +38,7 @@ import Assistant.RoundTimer;
 import Assistant.SearchKeyFile;
 import Assistant.SearchKeyStore;
 import Assistant.Settings;
+import Assistant.ProgramTool;
 import Assistant.SettingsFile;
 import Assistant.SetupSteps;
 import Assistant.StoreFile;
@@ -67,10 +69,7 @@ namespace Mila::Assistant
         {
             for ( const Turn& turn : session().conversation() )
             {
-                if ( turn.role != Role::System )
-                {
-                    turns.push_back( turnToJson( turn ) );
-                }
+                turns.push_back( turnToJson( turn ) );
             }
 
             if ( sent != nullptr )
@@ -132,7 +131,7 @@ namespace Mila::Assistant
         conversation_title_.clear();
         conversation_named_ = true;
         conversation_named_by_.clear();
-        introduced_projects_.clear();
+        forgetWhatWasSaid();
         plan_ = {};
         conversation_plan_ = nullptr;
         conversation_created_.clear();
@@ -174,8 +173,6 @@ namespace Mila::Assistant
         conversation_ended_ = timestamp();
         saveConversation();
 
-        // The projects it worked in are told again with their notes, records and app from the next message on, as in any
-        // new chat.
         conversation_ended_.clear();
         conversation_id_ = store_.newIdentifier();
         conversation_created_ = timestamp();
@@ -185,7 +182,6 @@ namespace Mila::Assistant
         conversation_messages_ = nlohmann::json::array();
         conversation_links_ = nlohmann::json::array();
         conversation_project_sessions_ = nlohmann::json::object();
-        introduced_projects_.clear();
         conversation_plan_ = nullptr;
 
         saveConversation();
@@ -219,7 +215,6 @@ namespace Mila::Assistant
         conversation_messages_ = nlohmann::json::array();
         conversation_links_ = nlohmann::json::array();
         conversation_project_sessions_ = nlohmann::json::object();
-        introduced_projects_.clear();
         conversation_plan_ = nullptr;
         commands_allowed_for_chat_ = false;
 
@@ -545,6 +540,131 @@ namespace Mila::Assistant
         callAnswered( ToolCall{ std::string( kNameChatName ), arguments }, std::format( "Named this chat {}.", conversation_title_ ), false, false );
     }
 
+    namespace
+    {
+        // The longest a name or a path, and a purpose, is quoted at in what the app says.
+        constexpr std::size_t kQuotedNameCharacters = 120;
+        constexpr std::size_t kQuotedPurposeCharacters = 400;
+
+        /// Words somebody chose, such as a name, as the app may quote them: one line, no longer than @p most characters.
+        std::string quotable( std::string_view words, std::size_t most )
+        {
+            std::string line;
+
+            for ( const char character : trimmed( std::string( words ) ) )
+            {
+                line += static_cast<unsigned char>( character ) < 0x20 ? ' ' : character;
+            }
+
+            if ( line.size() <= most )
+            {
+                return line;
+            }
+
+            // Never cut inside a character.
+            while ( most > 0 && ( static_cast<unsigned char>( line[ most ] ) & 0xC0 ) == 0x80 )
+            {
+                --most;
+            }
+
+            return line.substr( 0, most ) + "...";
+        }
+    }
+
+    void SessionProcess::forgetWhatWasSaid()
+    {
+        day_said_.clear();
+        place_said_.clear();
+    }
+
+    std::string SessionProcess::appSays()
+    {
+        // A chat whose prompt says nothing of the day and the place, as the interview's, is told neither.
+        if ( session().gate().find( WorkspaceTools::kWhereAndWhenName ) == nullptr )
+        {
+            return {};
+        }
+
+        const std::time_t now = std::chrono::system_clock::to_time_t( std::chrono::system_clock::now() );
+
+        // As whereAndWhen reads the clock, and for its reason.
+#pragma warning( suppress : 4996 )
+        const std::tm local = *std::localtime( &now );
+
+        char day[ 64 ]{};
+        char zone[ 64 ]{};
+        std::strftime( day, sizeof( day ), "%Y-%m-%d, %A", &local );
+        std::strftime( zone, sizeof( zone ), "%Z (UTC%z)", &local );
+
+        // Figures first: written as "Today is Wednesday, December 30, 2026", Qwen 4 35B-A3B often read it as a Tuesday, and
+        // written this way never (AssistantWhatTheModelIsTold.md 12.2).
+        const std::string day_now = std::format( "Date: {}. Time zone: {}.", day, zone );
+        std::string place = "The user is in the Workspace, with no project in focus.";
+
+        if ( const std::optional<nlohmann::json> project = projectOf( conversation_project_ ) )
+        {
+            const std::string purpose = quotable( project->value( "purpose", std::string{} ), kQuotedPurposeCharacters );
+            const std::string instructions = trimmed( project->value( "instructions", std::string{} ) );
+
+            place = std::format( "The user is in their project \"{}\".", quotable( project->value( "name", std::string{} ), kQuotedNameCharacters ) );
+
+            if ( !purpose.empty() )
+            {
+                place += std::format( " Its purpose: \"{}\"", purpose );
+            }
+
+            if ( !instructions.empty() )
+            {
+                place += std::format( "\nThe user's instructions for work in it:\n{}", instructions );
+            }
+        }
+
+        // A summary replaces the turns that said them, so both are kept beside it word for word (Compaction.md 4).
+        if ( std::optional<Mila::Agents::CompactionPolicy> policy = session().compaction() )
+        {
+            policy->kept = { std::format( "{} {}", day_now, place ) };
+            session().withCompaction( std::move( *policy ) );
+        }
+
+        std::string said;
+
+        if ( day_now != day_said_ )
+        {
+            said = day_now;
+            day_said_ = day_now;
+        }
+
+        if ( place != place_said_ )
+        {
+            said += ( said.empty() ? "" : " " ) + place;
+            place_said_ = place;
+        }
+
+        return said;
+    }
+
+    std::vector<std::pair<std::string, std::string>> SessionProcess::endingsToTell() const
+    {
+        std::vector<std::pair<std::string, std::string>> endings;
+        const bool readable = session().gate().find( ProgramTool::kResultName ) != nullptr;
+
+        for ( const auto& [ path, ending ] : program_results_.untold( conversation_id_ ) )
+        {
+            std::string line = ending.line;
+
+            // The model reads the rest itself: what a program printed is outside content, which the app never says.
+            if ( readable && ending.says_more )
+            {
+                line += std::format( " It left something you have not read: call program_result with the path \"{}\" before you reply.",
+                    quotable( path, kQuotedNameCharacters ) );
+            }
+
+            endings.emplace_back( path, std::move( line ) );
+        }
+
+        return endings;
+    }
+
     std::string SessionProcess::whereAndWhen() const
     {
         static constexpr std::array<std::string_view, 7> kDays{ "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday",
@@ -737,6 +857,7 @@ namespace Mila::Assistant
             session().openConversation( std::move( turns ) );
         }
 
+        forgetWhatWasSaid();
         conversation_id_ = id;
         conversation_title_ = conversation->value( "title", std::string{} );
         conversation_named_ = conversation->value( "named", true );

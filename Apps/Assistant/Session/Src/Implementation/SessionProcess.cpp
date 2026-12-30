@@ -911,6 +911,7 @@ namespace Mila::Assistant
         Turn turn;
         turn.role = role == "assistant" ? Role::Assistant
             : role == "tool" ? Role::Tool
+            : role == "system" ? Role::System
             : Role::User;
         turn.content = contentFromJson( stored.value( "content", nlohmann::json( std::string{} ) ), turn.role, chat, chat_pictures_ );
         turn.tool_name = stored.value( "tool_name", std::string{} );

@@ -92,23 +92,25 @@ this design.
    offered,** and only a second such reply is a failure. Failure leaves
    the conversation exactly as it was, with the reasoning restored. Hermes also refuses a truncated summary, since a
    partial one loses context without saying so (`agent/context_compressor.py`).
-6. **Replace.** The conversation becomes one user turn and the tail:
+6. **Replace.** The conversation becomes these turns, each in the name of whoever its words are:
 
    ```
-   user:      <the summary, under a fixed heading>
-              <each entry of `kept`, word for word>
-              <the message this response answers>
-   assistant: the latest reply with calls        (between rounds only)
+   assistant: <the summary, under a fixed heading>
+   user:      <the person's newest pictures>                      (when any are carried)
+   system:    <a note on the pictures; each entry of `kept`, word for word>   (when there is either)
+   system:    <what the program said before the message>            (when it said anything)
+   user:      <the message this response answers>
+   assistant: the latest reply with calls                         (between rounds only)
    tool:      its results
    ```
 
+   The summary is the model's writing, so it stands in the model's turn; what the program asks to be kept is the program's; the message and the
+   pictures stay the person's. A conversation that opens with the model's turn
+   renders in every family but Qwen 3.8, whose template refuses one with no user turn: compacted between messages, it is given the summary as one. A conversation
+   stored before `0.21.0-dev+246` holds its summary in a user turn, which is still known for one.
+
    The reply keeps its reasoning: it is the turn in progress, and clearing it is the failure `ModelFamilyParity.md` G3
    closed. The in-flight continuation is dropped, and the next round renders the conversation again.
-
-   **To be changed** (*decided* 2026-12-30, not built): the summary is the model's writing, so it stands in the model's own turn. The message being answered
-   and the pictures carried stay in the person's, and `kept`, with the note that turns were dropped, is said in the program's name. To check for each
-   family: a conversation that opens with the model's turn, and that no two turns of one voice meet. How well a conversation goes on is compared
-   before and after (`../Apps/Assistant/AssistantWhatTheModelIsTold.md` 10).
 
 7. **Report it** (section 6), and go on. If the prompt still does not fit, what happens today happens: the result is cut,
    or the message refused.
@@ -125,9 +127,8 @@ do not try again; the response runs to the limit and ends as today, and the next
 
 **The last resort, before a response only.** When a summary failed and the message does not fit, the oldest turns are
 dropped unread until the prompt is below the trigger, so the next message does not pay for another failed summary. A stop
-is not a failure, and drops nothing. An earlier summary stays. What is left opens with the summary's heading, or that earlier
-summary, then a sentence saying turns are gone, then `kept`. That text joins the first turn left, which is always a user
-turn, so no template is given two user turns in a row; when nothing is left, it joins the message as a summary's turn does.
+is not a failure, and drops nothing. An earlier summary stays, in the model's turn, with its pictures. After it the program says, in a system
+turn, that turns are gone, then `kept`, and the turns left follow.
 `Compacted` reports it with no text, the dropped turns in `replaced_turns` and their count in `dropped_turns`, and
 applications say so. `compact()` never does this: with no message waiting there is nothing to save.
 

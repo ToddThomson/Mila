@@ -33,3 +33,16 @@ program is the person telling Mila something, and the app's only task is to pass
 Free search then ran into an old gap. The argument for it was that looking around sends nothing out and that everything leaving is checked. The second
 half was not true: a command with the network can send anything, and its question cannot show what. Free search therefore waits until a
 conversation that has read outside content and looked beyond its project can no longer run one.
+
+## 2026-12-30: the first steps built, and a Wednesday read as a Tuesday
+
+The placed calls came out of the library and the app the same day, and most of what was hoped for followed: no needless calls, half the conversation's length, and a
+first turn in a project that starts in a seventh of the time. The feared cost did not appear. Models that were no longer handed the notes and the plan went and read them.
+
+Then Qwen 4 began to get the day wrong. *Today is Wednesday, December 30, 2026* stood in the app's turn, and about one reply in thirteen said Tuesday, sometimes with a
+January date invented to fit. It looked like a fault of Mila's. The cache was cleared of it, then drafting, then the sparse attention: under a short prompt, where attention is
+dense, it was worse. What settled it was running the weights at BF16 over the same words, and finding *Tuesday* there as well. The model has the weekday in front of it and guesses another. Written with the
+figures first, the same fact was read right every time. The lesson is wider than dates: what an app says to a model has to be measured in the words it is said in.
+
+A sentence about the clock taught it again. One telling the model always to look up the time had it look up the date too, which it had just been told. Saying what the tool gives, and why the model cannot
+know it, worked where an order did not.

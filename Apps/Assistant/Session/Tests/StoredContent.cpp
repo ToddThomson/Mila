@@ -71,6 +71,17 @@ namespace Mila::Assistant::Tests
         EXPECT_FALSE( std::filesystem::exists( root_ / chat_ ) );
     }
 
+    // What the app said in its own name comes back as the app's, never as words the person typed.
+    TEST_F( StoredContentTests, WhatTheAppSaid_ComesBackAsTheApps )
+    {
+        const nlohmann::json stored = contentToJson( Content( "Today is Wednesday.", ContentSource::Program ), Role::System, chat_, pictures_ );
+        const Content back = contentFromJson( stored, Role::System, chat_, pictures_ );
+
+        EXPECT_EQ( stored, nlohmann::json( "Today is Wednesday." ) );
+        ASSERT_EQ( back.parts().size(), 1u );
+        EXPECT_EQ( std::get<Content::Text>( back.parts().front() ).source, ContentSource::Program );
+    }
+
     TEST_F( StoredContentTests, EveryPart_ComesBackAsItWas )
     {
         const Content content{ "Is this ", Content::Text( "int x;", ContentSource::Pasted ), " in ", Content::Image( picture( "one", "a.jpg" ), ContentSource::Dropped ),

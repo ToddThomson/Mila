@@ -162,19 +162,13 @@ built at `+156`.*
   *This chat has read*, with its newest three and how many more. Neither offers *for this conversation* where the gate
   would count it as once.
 - **The outcome says whether the call exposed the conversation** (`ToolOutcome::exposes`), for the application's record.
-- **A program may place calls of its own after the person's message** (`Agent::respond( message, placed )`,
-  2026-11-21, `Apps/Assistant/AssistantInterface.md` 5.6 and phase 7's decisions), so what it keeps for a conversation, such as
-  a project's notes, reaches the model as a result read as data rather than as the person's words or the system
-  prompt. Each placed call is a turn of its own after the message, one call a turn since Llama's template renders no
-  more, and runs through the gate as an allowed call runs (`ToolGate::runPlaced`): no rule or person decides it
-  (`ToolDecision::PlacedByProgram`), its grant is narrowed to the tool's needs, its result is cut as any call's, and a
-  result from outside exposes the conversation. So a tool's or a result's origin decides what a placed note causes, by
-  the same path as a call the model made. A placed call of a tool not offered, or with arguments its parameters refuse,
-  is the program's error, refused before the message joins. Each family renders the shape already, since it is the
-  one a model's own call takes.
-  **To be removed** (*decided* 2026-12-30, not built): a program does not write calls the model did not make. It gets a way to say something in its
-  own name in place of this, as a system turn before the person's message (*proposed* form), for facts it vouches for and never for text from
-  outside. The model reads anything else with calls of its own (`../Apps/Assistant/AssistantWhatTheModelIsTold.md` 3).
+- **A program never writes a call the model did not make.** What it vouches for itself, such as the day or where the person is working, it
+  says in its own name: `Agent::respond( message, said )` puts `said` in the conversation as a system turn before the person's message, so the
+  message is the last thing read and nothing before it changes. A model heeds a system turn most, so text from outside never belongs in it: a name
+  somebody else chose is quoted and kept short by the program. Everything else the model reads with calls of its own. With no message, the reply begins
+  from what the program said. A template that takes no later system turn (`Protocol::rendersLaterSystemTurns`: Qwen 3.8) is given the words at the end of
+  its first one, and the conversation is read again. Until `0.21.0-dev+246` a program could place calls after the message, which the model
+  took for its own (`../Apps/Assistant/AssistantWhatTheModelIsTold.md` 13).
 - **To be added** (*decided* 2026-12-30, not built): a conversation that has read outside content and holds something from beyond what the
   application gave it to work in is refused a call whose question cannot show everything that would leave, such as a command with the network. The
   gate refuses it and nobody is asked (`../Apps/Assistant/AssistantWhatTheModelIsTold.md` 9). What counts as beyond is the application's to say.

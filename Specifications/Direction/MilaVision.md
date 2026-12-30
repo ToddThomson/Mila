@@ -322,12 +322,12 @@ model's own words are true cannot be held by code. It is measured on each model 
   the record. The app marks steps of a plan done that nobody marked.
 - **What it admits:** a failed step and a reply cut short are shown. A model's wrong answer is often a confident one
   (`../Tools/ContextProfile.md`), and Mila has no way to say that something it said earlier was wrong.
-- **The voices:** the app still writes as the person and as the model. What replaces that is designed and not built.
+- **The voices:** since `0.21.0-dev+246` the app speaks in its own name, and the summary of a long conversation stands in the model's. Left: a project's
+  instructions are given to the model as the person's, also where Mila wrote them, and the setup's greeting is stored as Mila's words.
 - **The sources:** kept for the files Mila makes and for what it remembers of a person. A reply's own are only asked for in the prompt, and nothing
   checks them.
 
-Those not filed before are in `../../Issues/Untriaged.md`, each with the word *honest*. Whether *honest* joins the four words of 12.1 as a condition of
-v0.21.0 is *open* (section 14, question 12).
+Those not filed before are in `../../Issues/Untriaged.md`, each with the word *honest*. *Honest* is one of the words v0.21.0 is held to (12.1).
 
 ## 4. Two perspectives, one Mila
 
@@ -733,17 +733,20 @@ to the same four parts: only what happened, what is not known or not checked sai
 - **Decisions move here.** When an open or proposed item is settled, its standing changes here in the same change, and
   the design that owns the area carries it (`../README.md` rule 1).
 
-### 12.1 The four words are true, or we say where they are not
+### 12.1 The five words are true, or we say where they are not
 
-**Decided 2026-12-28.** Mila is *local*, *private*, *safe* and *secure*, and saying so is not enough. **v0.21.0 ships only when each
-of the four is true of what it ships, or our public words say plainly where it is not.** Section 3 says what each word promises.
+**Decided 2026-12-28, and *honest* added 2026-12-30.** Mila is *local*, *private*, *safe*, *secure* and *honest*, and saying so is not enough. **v0.21.0 ships only when each
+of the five is true of what it ships, or our public words say plainly where it is not.** Section 3 says what each word promises.
 
-- **Every session takes the component it is working on** and asks what could make each of the four words false there.
+**Honest is earned.** It is shown by what Mila does and by what we publish of it, never claimed ahead of that. What code can hold has to pass a test; what a
+model's own words get wrong is measured, and published with its figures (3.2).
+
+- **Every session takes the component it is working on** and asks what could make each of the five words false there.
 - **What it finds goes in that component's spec,** with the test that shows each word holds. A word with no test is reported as
   *not shown*, however sure the design looks.
 - **A gap is fixed in that session, or filed in `Issues/Untriaged.md` with the word it breaks,** and triage decides from there. It is
-  never left only in a conversation. **No untriaged gap against the four words may be left when v0.21.0 ships.**
-- **Each session's final report says where the four words stand** for that component.
+  never left only in a conversation. **No untriaged gap against the five words may be left when v0.21.0 ships.**
+- **Each session's final report says where the five words stand** for that component.
 
 *Shown* means a test ran and passed. The first component held to this is what a message carries: `../Agents/Messages.md` 9.
 
@@ -808,8 +811,7 @@ unplaced.
     structure comes first; and how the projects built today, a folder with its `.mila` in `Documents/Mila`, become the
     first nodes. *Taken up 2026-12-09:* `../Apps/Assistant/AssistantWorkspaceNodes.md`
     designs it, its journal and tree built first.
-12. **Whether *honest* joins the four words** (3.2, 12.1) as a condition of v0.21.0. Recommended: yes. What code can hold has to pass, and what
-    is measured is published with its figures. It adds work to the release, and `ROADMAP.md` would say so.
+12. **Whether *honest* joins the words v0.21.0 is held to.** *Decided 2026-12-30:* it does (12.1).
 
 ## 15. Relationship to other specs
 

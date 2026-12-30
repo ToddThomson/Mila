@@ -1,6 +1,6 @@
 /**
  * @file ProgramResults.cpp
- * @brief Programs' endings kept by chat and path until read.
+ * @brief Programs' endings, kept by chat and path.
  */
 
 module Assistant.ProgramResults;
@@ -28,24 +28,35 @@ namespace Mila::Assistant
             return std::nullopt;
         }
 
-        found->read = true;
+        found->told = true;
 
         return found->ending;
     }
 
-    std::vector<std::string> ProgramResults::unread( std::string_view chat ) const
+    std::vector<std::pair<std::string, ProgramResults::Ending>> ProgramResults::untold( std::string_view chat ) const
     {
         std::lock_guard<std::mutex> lock( mutex_ );
-        std::vector<std::string> paths;
+        std::vector<std::pair<std::string, Ending>> endings;
 
         for ( const Kept& kept : kept_ )
         {
-            if ( kept.chat == chat && !kept.read )
+            if ( kept.chat == chat && !kept.told )
             {
-                paths.push_back( kept.path );
+                endings.emplace_back( kept.path, kept.ending );
             }
         }
 
-        return paths;
+        return endings;
+    }
+
+    void ProgramResults::told( std::string_view chat, std::string_view path )
+    {
+        std::lock_guard<std::mutex> lock( mutex_ );
+        const auto found = std::ranges::find_if( kept_, [&]( const Kept& kept ) { return kept.chat == chat && kept.path == path; } );
+
+        if ( found != kept_.end() )
+        {
+            found->told = true;
+        }
     }
 }

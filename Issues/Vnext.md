@@ -1586,7 +1586,7 @@ written behind `<|python_tag|>`, ended with `<|eom_id|>` or not. 3.1 8B FP4: fro
 cases, and answered once in 20 in the fourth. The prompt is Meta's template (`LlamaChatProtocolParity`). Data
 `triage232\` (`p3.log`, `p8.log`, `v3.log`, `v8.log`, `f3.log`, `f8.log`).
 
-`Lib/Tests/Agents/Agent.Cuda.cpp` (`EveryFamilyIsGivenTheCallTheProgramPlacedAfterTheMessage`)
+`Lib/Tests/Agents/Agent.Cuda.cpp`
 
 ## Making a project in a chat has Gemma read the whole conversation again, about 40 s on the Mac
 

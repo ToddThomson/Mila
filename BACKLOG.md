@@ -223,19 +223,19 @@ and the inference server each answer about an attached image with this model.
 
 `Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md` 2.1 · `Specifications/Dnn/Models/Gemma/Gemma4Modality.md` 5
 
-#### Mila Assistant tells the model things through tool calls the model never made, and Qwen 4 then sometimes says no picture came
+#### Mila cannot look around the person's workspace, and nothing yet stops what it finds from leaving with a command
 
-`open` · `apps` · `agents` · `qwen`
+`in progress` · `apps` · `agents` · `qwen`
 
-After every message Mila Assistant writes a tool call in the model's name, and its answer: the date, the time and the project the person is in. The answer, and not the person's message, is then the last thing the model reads
-before it replies. Qwen 4 sometimes looks there for a picture the person sent, and says none came. The picture did arrive, and the vision tower reads it correctly.
+Asked about another project's facts, Mila never finds them, on either model: no tool reaches them. A project's instructions are told to the model as the person's own, also where Mila wrote them and nobody has agreed to them. And
+of what the person does in the window, the model is told only that the project in focus changed or a program closed.
 
-The denied picture is the symptom. A project's notes, plan, records and app, and how a program ended, are told the same way, and two things are written as the person's message: that a program closed, and the summary of a long conversation.
+The app now speaks in its own name, before the person's message, and the model reads the rest itself.
 The design is `AssistantWhatTheModelIsTold.md`: each voice keeps its own name, the model starts with the concept of its workspace and finds the rest by one search, and that search stops asking only once a command with the network can no longer carry out what it found.
 
-**Next:** the measurements of its section 12, before anything is built.
+**Next:** its step 3's rest, the instructions with their approval and the person's actions, then step 4, one search by words. What is built has not run on macOS or Linux.
 
-Gate: with a picture in the message, no reply of 300 says that none came, on Qwen 4 and on Gemma 4 12B; a question about the date or the project is answered as well as before; no turn reads the earlier conversation again; and a scripted model that obeys a hostile page sends nothing of another project from a conversation that has read both.
+Gate: with a picture in the message, at most one reply of 300 says that none came, on Qwen 4 and on Gemma 4 12B; a question about the date or the project is answered as well as before; no turn reads the earlier conversation again; and a scripted model that obeys a hostile page sends nothing of another project from a conversation that has read both.
 
 `Specifications/Apps/Assistant/AssistantWhatTheModelIsTold.md` · `Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md` 2.1 · `Apps/Assistant/Session/Src/Implementation/SessionProcess.Turn.cpp` (`respond`)
 

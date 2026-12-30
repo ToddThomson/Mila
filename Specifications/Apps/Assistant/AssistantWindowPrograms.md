@@ -47,16 +47,13 @@ on Mila's hidden command desktop (`ContainedPrograms.md` 4.4) and wait there unt
    again.
 4. On the person's yes the window opens beside Mila, outlined, and the call returns at once: the reply ends with Mila
    saying what it did, and the person talks to Mila while the program runs. *End* on the call's line ends it.
-5. When the person closes the window, or presses *End*, the chat gets the app's line (*calc.exe was closed.*) and Mila
-   replies on its own, its `program_result` call placed by the session: the exit code and what the program wrote to
-   standard output and error, so Mila can fix a crash or a wrong answer.
-6. If a reply is under way then, or the person has moved to another chat, nothing starts: the chat's next message
-   carries the result, since every turn places `program_result` for an ending the model has not read. A person who
-   writes while Mila's own reply runs stops it and is answered at once, never refused.
-
-**To be changed** (*decided* 2026-12-30, not built): the model reads the app's line as the person's message, and the placed call as its own. The app is to
-say in its own name that the person closed the program and how it ended, and the model calls `program_result` itself for what it printed
-(`AssistantWhatTheModelIsTold.md` 7).
+5. When the person closes the window, or presses *End*, the chat shows the app's line (*calc.exe was closed.*) and Mila
+   replies on its own. The app tells the model in its own name that the program ended, with which exit code, and, when the program wrote anything to
+   standard output or error, that there is something to read before replying. The model reads it with `program_result`, so it can fix a crash or a
+   wrong answer
+   (`AssistantWhatTheModelIsTold.md` 7).
+6. If a reply is under way then, or the person has moved to another chat, nothing starts: the app says it with the chat's next message, once. A
+   person who writes while Mila's own reply runs stops it and is answered at once, never refused.
 
 The program's output reaches the model as a tool result, never as the person's words, and `run_program`'s own result
 already marked the chat as having read from outside, so nothing it prints is taken as an instruction from the person.
@@ -125,9 +122,9 @@ Built on Windows at `0.21.0-dev+201` (section 9).
   folder the grant holds, before the script, which starts in its own folder; whatever window Python opens is the run's,
   outlined as any other. The Programs list still lists `.exe` programs only.
 - **`program_result`**, offered with it: how the chat's latest run of a program ended, or that it is still open.
-  Never asked about, since it reads only what `run_program`'s own call brought in. The session places it in Mila's
-  own reply as the program closes (`SessionProcess::programClosed`, through the internal request
-  `internal.program_closed`), or in the chat's next turn; `Assistant.ProgramResults` keeps each ending until read.
+  Never asked about, since it reads only what `run_program`'s own call brought in. The app says that a program ended as it closes, which
+  begins a reply of Mila's own (`SessionProcess::programClosed`, through the internal request
+  `internal.program_closed`), or with the chat's next message; `Assistant.ProgramResults` keeps each ending, and whether the model was told of it.
 - **`Assistant.WindowRuns`**: the window programs running, each by a number of its own and the chat that ran it. Says
   `program.window_opened` and `program.window_closed` to the window and the page, ends one on `program.end`, and
   tells a chat's run's ending to the session, never one ended as Mila closes.

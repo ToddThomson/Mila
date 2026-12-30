@@ -192,9 +192,12 @@ With the tower in host memory (*measured* 2026-12-30, the deployment the library
 | No tools, so no call | 100 | 0 | 0 |
 | No tools and a one-line prompt | 100 | 0 | 0 |
 | As built, and *You can see the pictures the user puts in a message.* | 300 | 1 | 2 |
+| No call: the app says the day and the place in a system turn before the message, the day in words (2026-12-30) | 300 | 5 | -- |
+| The same, the day in figures | 300 | 1 | -- |
+| As built at `0.21.0-dev+246`: the same, and the prompt's final words | 300 | 1 | -- |
 
-None of 200 against 11 of 300 is p = 0.004 (Fisher). So the tower and the numbers after a picture are not at fault, nor is the number of words that follow it. The last row treats the sign and not the cause. How the application is to tell a model such things is designed and not built (`../../../Apps/Assistant/AssistantWhatTheModelIsTold.md`). Not measured: Gemma 4 12B, and the calls placed
-when a chat turns to a project.
+None of 200 against 11 of 300 is p = 0.004 (Fisher). So the tower and the numbers after a picture are not at fault, nor is the number of words that follow it. The last row treats the sign and not the cause. *As built* in the table is `0.21.0-dev+243`. From `+246` the application places no calls (`../../../Apps/Assistant/AssistantWhatTheModelIsTold.md`). Gemma 4 12B was right about the picture in 300 of 300 replies with it. The same system turn showed that this
+model reads a day written in words as another day, at BF16 too (12.2 there).
 *Not done:* the real model against HuggingFace token for token, and a photograph.
 
 ---

@@ -196,7 +196,7 @@ namespace Mila::Assistant
         }
 
         Turn sent;
-        sent.role = Role::User;
+        sent.role = from_app ? Role::System : Role::User;
         sent.content = *message;
         saveConversation( &sent );
 
@@ -272,24 +272,22 @@ namespace Mila::Assistant
 
         std::optional<Mila::Agents::Response> responded;
 
-        // The first message that turns the chat to a project is given the project's note, records and app, as data (5.6).
-        std::vector<ToolCall> placed = placedCalls();
+        // What the app says before the message, in its own name: the day and the place once they changed, and the programs that
+        // ended since the model was last told (AssistantWhatTheModelIsTold.md 3).
+        std::string said = appSays();
+        const std::vector<std::pair<std::string, std::string>> endings = endingsToTell();
 
-        // Every message is told the date and time it was written and where the person is, after it, so the prompt before
-        // it never changes and nothing is read again for the clock or the focus (AssistantMasterSession.md 4.1).
-        if ( session().gate().find( WorkspaceTools::kWhereAndWhenName ) != nullptr )
+        for ( const auto& [ path, line ] : endings )
         {
-            placed.insert( placed.begin(), ToolCall{ std::string( WorkspaceTools::kWhereAndWhenName ), "{}" } );
+            said += ( said.empty() ? "" : "\n" ) + line;
         }
 
-        // How a program this chat opened ended, until the model has read it: in Mila's own reply as it closes, or with
-        // the person's next message when they wrote first (AssistantWindowPrograms.md 3).
-        if ( session().gate().find( ProgramTool::kResultName ) != nullptr )
+        // A reply Mila begins on its own answers what the app says; the page's line is no message of the person's.
+        const Content answered_message = from_app ? Content{} : *message;
+
+        if ( from_app && said.empty() )
         {
-            for ( const std::string& path : program_results_.unread( conversation_id_ ) )
-            {
-                placed.push_back( ToolCall{ std::string( ProgramTool::kResultName ), nlohmann::json{ { "path", path } }.dump() } );
-            }
+            said = text;
         }
 
         round_record_.reset();
@@ -308,8 +306,7 @@ namespace Mila::Assistant
 
         try
         {
-            responded = agent.respond( *message, placed,
-                [&]( const AgentEvent& event ) { onAgentEvent( event, timer, stop ); }, stop );
+            responded = agent.respond( answered_message, said, [&]( const AgentEvent& event ) { onAgentEvent( event, timer, stop ); }, stop );
 
             // Closed with the turn, so a conversation deleted between turns takes its record with it.
             round_record_.reset();
@@ -320,6 +317,7 @@ namespace Mila::Assistant
             // The agent left the conversation as it was and the model loaded, so the message stored on send is
             // taken back out -- with the conversation, when it was its first -- and the person can send it again.
             memory_holder_.idle();
+            forgetWhatWasSaid();
             conversation_messages_.erase( conversation_messages_.size() - 1 );
 
             if ( conversation_messages_.empty() )
@@ -354,13 +352,18 @@ namespace Mila::Assistant
 
         memory_holder_.idle();
 
-        // Told once: the project's own calls are not placed again while the chat stays with it.
-        if ( !conversation_project_.empty() )
-        {
-            introduced_projects_.insert( conversation_project_ );
-        }
-
         const Mila::Agents::Response& answered = *responded;
+
+        // A message too long to answer never joined the conversation, and nor did what was said before it.
+        if ( answered.rounds == 0 && answered.status == GenerateStatus::ContextOverflow )
+        {
+            forgetWhatWasSaid();
+        } else {
+            for ( const auto& [ path, line ] : endings )
+            {
+                program_results_.told( conversation_id_, path );
+            }
+        }
 
         // A reply that ended on a failed try, its step never marked, leaves no step in progress for work that stopped:
         // the step is closed as failed (2026-12-13: the plan was tried, and failed). So does one that ended
@@ -377,7 +380,7 @@ namespace Mila::Assistant
         {
             send( "info", { { "text", std::format( "The prompt is {} tokens and the context is {}, so there is no "
                 "room to answer. Start a new conversation, or choose a longer context.",
-                agent.promptTokens( *message ), agent.plan().contextLength() ) } } );
+                agent.promptTokens( answered_message ), agent.plan().contextLength() ) } } );
         }
 
         // A chat with no name is named as the reply ends, so the person's first words never wait for a name, and within
@@ -421,8 +424,9 @@ namespace Mila::Assistant
         const std::string chat = request.value( "chat", std::string{} );
         const std::string name = request.value( "name", std::string{} );
 
-        // In another chat, or with nothing left unread (the person wrote and their reply read it), nothing is said here.
-        if ( chat.empty() || chat != conversation_id_ || !conversation_ended_.empty() || program_results_.unread( chat ).empty() )
+        // In another chat, or with nothing left to tell (the person wrote, and it was told with their message), nothing is
+        // said here.
+        if ( chat.empty() || chat != conversation_id_ || !conversation_ended_.empty() || program_results_.untold( chat ).empty() )
         {
             return;
         }
@@ -430,7 +434,7 @@ namespace Mila::Assistant
         {
             std::lock_guard<std::mutex> starting( reply_start_mutex_ );
 
-            // A reply under way, or the person's message waiting for one: their next turn places what is unread.
+            // A reply under way, or the person's message waiting for one: their next turn tells it.
             if ( busy_.exchange( true ) )
             {
                 return;
@@ -997,18 +1001,14 @@ namespace Mila::Assistant
         announced_call_id_ = std::format( "call-{}", ++call_number_ );
         const std::string summary = summary_given.empty() ? callSummary( prompt_tools_, name, arguments ) : std::string( summary_given );
 
-        // A call before the turn's first round is one the app placed (placedCalls), never the model's: the page leaves it
-        // out of Mila's work, since it is what Mila knows from the start.
-        const bool placed = round_ == 0;
-
         send( "turn.tool_call", { { "stream_id", kStreamId }, { "turn_id", turn_id_ }, { "round", round_ },
             { "call_id", announced_call_id_ }, { "name", name }, { "summary", summary },
-            { "arguments", arguments }, { "placed", placed } } );
+            { "arguments", arguments } } );
 
         // Stored as announced, so a call the person stopped before it ran is kept with no result (6.3).
         turn_calls_.push_back( { { "call_id", announced_call_id_ }, { "name", name }, { "summary", summary },
             { "arguments", arguments }, { "time", timestamp() }, { "decision", nullptr }, { "result", nullptr },
-            { "is_error", false }, { "placed", placed } } );
+            { "is_error", false } } );
 
         return announced_call_id_;
     }

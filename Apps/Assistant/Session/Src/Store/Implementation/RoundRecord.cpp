@@ -53,7 +53,6 @@ namespace Mila::Assistant
                 case ToolDecision::NotOffered: return "not_offered";
                 case ToolDecision::InvalidArguments: return "invalid_arguments";
                 case ToolDecision::NotRun: return "not_run";
-                case ToolDecision::PlacedByProgram: return "placed_by_program";
             }
 
             return "unknown";

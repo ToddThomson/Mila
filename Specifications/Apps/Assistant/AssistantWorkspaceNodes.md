@@ -169,9 +169,8 @@ Workspace Explorer shows its summary and a double click its explorer too; and wo
 front is told by the system's own notification, through Electron's `Notification` (Windows' toasts, the macOS Notification
 Center, Linux's notification service), a click bringing the window up on it. *Not yet seen on any platform.*
 
-- **Mila knows the date, time and place:** the precise location and the time zone too. *Decided 2026-12-30, not built:* the app tells the day in its own
-  name, at the start and when it changes, and the model looks up the time (`AssistantWhatTheModelIsTold.md` 4). *As built,* `where_and_when` is placed after every message, so the prompt before
-  it never changes: the date, the time, the computer's time zone and its offset, read through the C library, since
+- **Mila knows the date, time and place:** the precise location and the time zone too. The app tells the day and the time zone in its own
+  name, at the start and when either changes, and the model looks up the time with `where_and_when` (`AssistantWhatTheModelIsTold.md` 4). Both are read through the C library, since
   `std::chrono::current_zone()` throws on Windows' British Columbia Standard Time. *Precise location: designed, not
   built.* Each platform's own service: Windows' `Windows.Devices.Geolocation`, which Windows asks the person to allow for
   desktop apps; macOS Core Location, asked for by the app bundle with a usage string; Linux GeoClue over D-Bus. Chromium's

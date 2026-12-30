@@ -148,11 +148,17 @@ namespace Mila::Assistant
     {
         if ( result == nullptr )
         {
-            return { std::format( "{} could not run beside Mila: {}\n", name, problem ), true };
+            return { std::format( "{} could not run beside Mila: {}\n", name, problem ), true,
+                std::format( "The program \"{}\" could not run beside Mila.", name ), true };
         }
 
+        const std::string line = result->stopped
+            ? std::format( "The user ended the program \"{}\", which ran beside Mila.", name )
+            : std::format( "The program \"{}\", which ran beside Mila, has closed with exit code {}.", name, result->exit_code );
+
         // A program that ended with an error crashed or reported one; End is the person's, not a failure.
-        return { describe( *result, name ), !result->stopped && result->exit_code != 0 };
+        return { describe( *result, name ), !result->stopped && result->exit_code != 0, line,
+            !result->output.empty() || !result->errors.empty() || !result->withheld.empty() || result->foreground_taken > 0 };
     }
 
     std::string ProgramTool::describe( const Mila::Agents::ProgramResult& result, std::string_view name )

@@ -379,6 +379,21 @@ namespace Mila::Assistant
         /// with their own words about it, or the Workspace.
         std::string whereAndWhen() const;
 
+        /**
+         * @brief What the app says before the person's next message, in its own name: the day, and where the person is, each
+         *        only when the model has not been told it as it is now (AssistantWhatTheModelIsTold.md 4). Empty when nothing
+         *        changed.
+         */
+        std::string appSays();
+
+        /// The programs with a window this chat ran that ended and that the model has not been told of, each as the app's own
+        /// line, by path (AssistantWindowPrograms.md 3).
+        std::vector<std::pair<std::string, std::string>> endingsToTell() const;
+
+        /// Has the day and the place said again with the next message: the model's conversation is a new one, one opened
+        /// again, or one that does not hold what was last said.
+        void forgetWhatWasSaid();
+
         /// A link the person opened from this chat, kept with it for Activity (AssistantInterface.md 5.7).
         void recordLinkOpened( const std::string& url );
 
@@ -560,10 +575,6 @@ namespace Mila::Assistant
          *         refused, no kit from the window -- so the call fails as the model reads it.
          */
         Mila::Agents::ToolResult changeApp( const std::string& arguments, std::stop_token stop );
-
-        /// The calls placed after the first message of a new chat in a project: its notes when it has current ones, its
-        /// records when it has any, and its app with the kit when the chat may change the app.
-        std::vector<ToolCall> placedCalls() const;
 
         /// Whether this chat's project has any records.
         bool hasRecords() const;
@@ -1248,8 +1259,9 @@ namespace Mila::Assistant
         // Named by Mila or the person; a chat stored before names were kept counts as named (AssistantInterface.md 4.7).
         bool conversation_named_ = true;
 
-        // The projects this chat has turned to, each given its notes, records and app the first time (placedCalls).
-        std::set<std::string, std::less<>> introduced_projects_;
+        // The day and the place as the model was last told them (appSays); empty when it has not been.
+        std::string day_said_;
+        std::string place_said_;
 
         // What Mila wrote of each project session of this chat at its end, by project id: `summary` and whether the chat
         // had read from outside, `exposed` (AssistantMasterSession.md 4.3). The rest of a session is read from its calls.
@@ -1298,9 +1310,6 @@ namespace Mila::Assistant
 
         // The conversation the kit's description was last given in, so read_app gives it once a conversation.
         std::string kit_given_in_;
-
-        // How many of the project's records a new chat is given at its start; the rest are listed when asked for.
-        static constexpr int kRecordsPlaced = 20;
 
         // Set by a call that changed what the chat is offered, applied once its result is in (offerToolsWhenSafe).
         bool tools_changed_in_call_{ false };

@@ -155,6 +155,64 @@ namespace Mila::Agents
 
     namespace
     {
+        /// Put what every later system turn says at the end of the first, for a template that renders only that one.
+        void joinSystemTurns( std::vector<Conversation::Turn>& turns )
+        {
+            std::string said;
+
+            for ( const Conversation::Turn& turn : turns )
+            {
+                if ( turn.role == Conversation::Role::System )
+                {
+                    said += std::format( "{}{}", said.empty() ? "" : "\n\n", turn.content.text() );
+                }
+            }
+
+            if ( said.empty() )
+            {
+                return;
+            }
+
+            std::erase_if( turns, []( const Conversation::Turn& turn ) { return turn.role == Conversation::Role::System; } );
+            turns.insert( turns.begin(), Conversation::Turn{ Conversation::Role::System, { std::move( said ), Conversation::ContentSource::Program } } );
+        }
+
+        /// Give a conversation with no user turn one, for a template that refuses it: a compaction asked for between messages
+        /// leaves the model's summary alone.
+        void openWithAUserTurn( std::vector<Conversation::Turn>& turns )
+        {
+            if ( std::ranges::contains( turns, Conversation::Role::User, &Conversation::Turn::role ) )
+            {
+                return;
+            }
+
+            const auto first = std::ranges::find_if( turns, []( const Conversation::Turn& turn ) { return turn.role != Conversation::Role::System; } );
+
+            if ( first != turns.end() )
+            {
+                first->role = Conversation::Role::User;
+            }
+        }
+
+        /// What a program says of a conversation that was compacted: a note of what happened, then what it asks to be kept
+        /// word for word. Empty when there is neither.
+        std::string programWords( std::string_view note, std::span<const std::string> kept )
+        {
+            std::string words( note );
+
+            if ( !kept.empty() )
+            {
+                words += std::format( "{}{}", words.empty() ? "" : "\n\n", "Keep to these, word for word:" );
+
+                for ( const std::string& entry : kept )
+                {
+                    words += std::format( "\n\n{}", entry );
+                }
+            }
+
+            return words;
+        }
+
         /// Give a model that takes no pictures a line in the place of each (Messages.md 3).
         void asTheModelTakes( std::vector<Conversation::Turn>& turns, bool reads_images )
         {
@@ -310,18 +368,22 @@ namespace Mila::Agents
 
     Response Agent::respond( const Conversation::Content& message, const EventSink& on_event, std::stop_token stop )
     {
-        return respond( message, std::span<const Conversation::ToolCall>{}, on_event, stop );
+        return respondOrRestore( message, {}, on_event, stop );
     }
 
-    Response Agent::respond( const Conversation::Content& message, std::span<const Conversation::ToolCall> placed,
-        const EventSink& on_event, std::stop_token stop )
+    Response Agent::respond( const Conversation::Content& message, std::string_view said, const EventSink& on_event, std::stop_token stop )
     {
-        // Refused before anything joins or runs, so no placed call runs ahead of one that cannot.
-        for ( const auto& call : placed )
+        if ( said.empty() && message.empty() )
         {
-            session_.gate().checkPlaced( call.name, call.arguments );
+            throw std::invalid_argument( "there is nothing to answer: neither the person nor the program said anything" );
         }
 
+        return respondOrRestore( message, said, on_event, stop );
+    }
+
+    Response Agent::respondOrRestore( const Conversation::Content& message, std::string_view said,
+        const EventSink& on_event, std::stop_token stop )
+    {
         if ( const auto images = message.images(); !images.empty() && !handle().model().readsImages() )
         {
             throw std::invalid_argument( images.front().name.empty()
@@ -334,7 +396,7 @@ namespace Mila::Agents
 
         try
         {
-            return respondToMessage( message, placed, on_event, stop );
+            return respondToMessage( message, said, on_event, stop );
         }
         catch ( ... )
         {
@@ -345,7 +407,7 @@ namespace Mila::Agents
         }
     }
 
-    Response Agent::respondToMessage( const Conversation::Content& message, std::span<const Conversation::ToolCall> placed,
+    Response Agent::respondToMessage( const Conversation::Content& message, std::string_view said,
         const EventSink& on_event, std::stop_token stop )
     {
         const auto emit = [&]( const AgentEvent& event )
@@ -366,7 +428,8 @@ namespace Mila::Agents
         std::vector<Conversation::Turn>& history = session_.turns();
         const AgentLimits& limits = session_.limits();
 
-        history.push_back( { Conversation::Role::User, message } );
+        // What the program says goes before the message, so that the message is what the model reads last.
+        addMessage( history, said, message );
         continued_.reset();
         dropUnusedImages();
 
@@ -380,18 +443,18 @@ namespace Mila::Agents
         ResponseClock clock( limits.time, halt );
         const std::stop_token halted = halt.get_token();
 
-        CompactionRun compaction{ message, halted, response };
+        CompactionRun compaction{ message, said, halted, response };
 
         // A message too long for the context even alone is refused below, and costs the conversation nothing.
-        if ( compactionIsDue( tokens, compaction ) && messageFitsAlone( message )
+        if ( compactionIsDue( tokens, compaction ) && messageFitsAlone( compaction )
             && compactNow( compaction, emit ) )
         {
             next = nextRound();
         }
 
-        if ( !fitsContext( tokens ) && compaction.gave_up && !halted.stop_requested() && hasTurnsToDrop() )
+        if ( !fitsContext( tokens ) && compaction.gave_up && !halted.stop_requested() && hasTurnsToDrop( compaction ) )
         {
-            dropOldestUnread( message, emit );
+            dropOldestUnread( compaction, emit );
             ++response.compactions;
             next = nextRound();
         }
@@ -399,12 +462,7 @@ namespace Mila::Agents
         if ( !fitsContext( tokens ) )
         {
             // Never answered, so it never joined: the conversation stays one the context holds.
-            if ( history.size() == 1 && isSummaryTurn( history.front() ) )
-            {
-                takeMessageFromSummaryTurn( message );
-            } else {
-                history.pop_back();
-            }
+            history.erase( history.end() - static_cast<std::ptrdiff_t>( unansweredTurns( compaction ) ), history.end() );
 
             response.status = GenerateStatus::ContextOverflow;
 
@@ -415,32 +473,6 @@ namespace Mila::Agents
         for ( ExposureSource& source : exposureOf( message, std::chrono::system_clock::now() ) )
         {
             session_.gate().expose( std::move( source ) );
-        }
-
-        if ( !placed.empty() )
-        {
-            // One call a turn, since Llama's template renders no more than one in a reply.
-            for ( const auto& call : placed )
-            {
-                history.push_back( { Conversation::Role::Assistant, {}, { call } } );
-
-                if ( !answerCall( call, emit, halted, clock, compaction, true ) )
-                {
-                    response.status = GenerateStatus::ClientCancelled;
-                    response.time_limit_reached = clock.expired();
-
-                    return response;
-                }
-            }
-
-            next = nextRound();
-
-            if ( !fitsContext( tokens ) )
-            {
-                response.status = GenerateStatus::ContextOverflow;
-
-                return response;
-            }
         }
 
         GenerateParams params;
@@ -1052,6 +1084,30 @@ namespace Mila::Agents
         }
 
         turns.insert( turns.end(), history.begin(), history.end() );
+
+        // Llama's template writes the tools into the first turn whoever says it, so they stay in the system turn when that
+        // is not the person.
+        if ( !history.empty() && history.front().role != Conversation::Role::User && !options.tools_json.empty()
+            && std::ranges::contains( handle().protocol()->templateVariables(), "tools_in_user_message", &Conversation::TemplateVariable::name ) )
+        {
+            Conversation::PromptOptions in_system = options;
+            in_system.template_variables[ "tools_in_user_message" ] = "false";
+
+            return formatTurns( std::move( turns ), in_system );
+        }
+
+        return formatTurns( std::move( turns ), options );
+    }
+
+    Conversation::Prompt Agent::formatTurns( std::vector<Conversation::Turn> turns, const Conversation::PromptOptions& options ) const
+    {
+        if ( !handle().protocol()->rendersLaterSystemTurns() )
+        {
+            // Qwen 3.8's alone, which also refuses a conversation with no user turn.
+            joinSystemTurns( turns );
+            openWithAUserTurn( turns );
+        }
+
         asTheModelTakes( turns, handle().model().readsImages() );
 
         return handle().protocol()->formatPrompt( turns, options );
@@ -1199,9 +1255,10 @@ namespace Mila::Agents
         return static_cast<dim_t>( tokens.size() ) >= compactionTrigger( *policy );
     }
 
-    bool Agent::messageFitsAlone( const Conversation::Content& message ) const
+    bool Agent::messageFitsAlone( const CompactionRun& run ) const
     {
-        const std::array<Conversation::Turn, 1> alone{ Conversation::Turn{ Conversation::Role::User, message } };
+        std::vector<Conversation::Turn> alone;
+        addMessage( alone, run.said, run.message );
 
         return fitsContext( encode( render( alone ) ) );
     }
@@ -1209,7 +1266,7 @@ namespace Mila::Agents
     template<typename TEmit>
     bool Agent::compactNow( CompactionRun& run, const TEmit& emit )
     {
-        const CompactionOutcome outcome = compactConversation( &run.message, emit, run.stop );
+        const CompactionOutcome outcome = compactConversation( &run, emit, run.stop );
 
         if ( outcome == CompactionOutcome::Compacted || outcome == CompactionOutcome::ReasoningCleared )
         {
@@ -1225,7 +1282,7 @@ namespace Mila::Agents
 
     bool Agent::isSummaryTurn( const Conversation::Turn& turn ) noexcept
     {
-        if ( turn.role != Conversation::Role::User || turn.content.empty() )
+        if ( ( turn.role != Conversation::Role::Assistant && turn.role != Conversation::Role::User ) || turn.content.empty() )
         {
             return false;
         }
@@ -1235,38 +1292,70 @@ namespace Mila::Agents
         return first != nullptr && first->text.starts_with( kSummaryHeading );
     }
 
-    void Agent::addMessageSection( Conversation::Content& content, const Conversation::Content& message )
+    std::size_t Agent::compactedHead( std::span<const Conversation::Turn> turns ) noexcept
     {
-        content.add( Conversation::Content::Text( std::format( "\n\n{}\n\n", kMessageHeading ), Conversation::ContentSource::Model ) );
-
-        for ( const Conversation::Content::Part& part : message.parts() )
+        if ( turns.empty() || !isSummaryTurn( turns.front() ) )
         {
-            content.add( part );
+            return 0;
+        }
+
+        // Pictures alone, then the program's words: what compactConversation leaves after a summary.
+        std::size_t head = 1;
+
+        if ( head < turns.size() && turns[ head ].role == Conversation::Role::User && turns[ head ].content.text().empty() )
+        {
+            ++head;
+        }
+
+        while ( head < turns.size() && turns[ head ].role == Conversation::Role::System )
+        {
+            ++head;
+        }
+
+        return head;
+    }
+
+    void Agent::addMessage( std::vector<Conversation::Turn>& turns, std::string_view said, const Conversation::Content& message )
+    {
+        if ( !said.empty() )
+        {
+            turns.push_back( { Conversation::Role::System, { std::string( said ), Conversation::ContentSource::Program } } );
+        }
+
+        if ( !message.empty() )
+        {
+            turns.push_back( { Conversation::Role::User, message } );
         }
     }
 
-    void Agent::takeMessageFromSummaryTurn( const Conversation::Content& message )
+    std::size_t Agent::unansweredTurns( const CompactionRun& run ) const
     {
-        // The parts addMessageSection added: the message's own, and its heading before them.
-        Conversation::Content& content = session_.turns().front().content;
-        const std::size_t kept = content.parts().size() - message.parts().size() - 1;
-        Conversation::Content without;
+        std::vector<Conversation::Turn> unanswered;
+        addMessage( unanswered, run.said, run.message );
 
-        for ( const Conversation::Content::Part& part : std::span( content.parts() ).first( kept ) )
+        const std::span<const Conversation::Turn> history = session_.conversation();
+
+        if ( history.size() < unanswered.size() )
         {
-            without.add( part );
+            return 0;
         }
 
-        content = std::move( without );
+        const bool at_the_end = std::ranges::equal( history.last( unanswered.size() ), unanswered,
+            []( const Conversation::Turn& held, const Conversation::Turn& said_now )
+            {
+                return held.role == said_now.role && held.content == said_now.content;
+            } );
+
+        return at_the_end ? unanswered.size() : 0;
     }
 
-    std::size_t Agent::turnInProgress( bool message_is_pending ) const
+    std::size_t Agent::turnInProgress( std::size_t unanswered ) const
     {
         const std::span<const Conversation::Turn> history = session_.conversation();
 
-        if ( message_is_pending )
+        if ( unanswered > 0 )
         {
-            return history.size() - 1;
+            return history.size() - unanswered;
         }
 
         std::size_t first = history.size();
@@ -1399,16 +1488,20 @@ namespace Mila::Agents
     }
 
     template<typename TEmit>
-    CompactionOutcome Agent::compactConversation( const Conversation::Content* message, const TEmit& emit, std::stop_token stop )
+    CompactionOutcome Agent::compactConversation( const CompactionRun* run, const TEmit& emit, std::stop_token stop )
     {
         const CompactionPolicy& policy = *session_.compaction();
         std::vector<Conversation::Turn>& history = session_.turns();
 
-        const bool message_is_pending = message && !history.empty() && history.back().role == Conversation::Role::User
-            && history.back().content == *message;
-        const std::size_t turn_in_progress = turnInProgress( message_is_pending );
+        const std::size_t unanswered = run != nullptr ? unansweredTurns( *run ) : 0;
+        const std::size_t turn_in_progress = turnInProgress( unanswered );
 
-        if ( turn_in_progress == 0 || ( turn_in_progress == 1 && isSummaryTurn( history.front() ) ) )
+        // What an earlier compaction left, with this response's message after it, holds nothing new to summarize.
+        const std::size_t head = compactedHead( std::span( history ).first( turn_in_progress ) );
+        const bool only_the_message_since = run != nullptr && head > 0 && turn_in_progress == head + 1
+            && history[ head ].role == Conversation::Role::User && history[ head ].content == run->message;
+
+        if ( turn_in_progress == head || only_the_message_since )
         {
             return CompactionOutcome::NothingToReplace;
         }
@@ -1453,7 +1546,7 @@ namespace Mila::Agents
             }
         }
 
-        std::vector<Conversation::Turn> read( history.begin(), history.end() - ( message_is_pending ? 1 : 0 ) );
+        std::vector<Conversation::Turn> read( history.begin(), history.end() - static_cast<std::ptrdiff_t>( unanswered ) );
         const std::size_t turns_to_replace = turn_in_progress;
         std::size_t dropped = 0;
         std::string failure;
@@ -1558,42 +1651,43 @@ namespace Mila::Agents
             return stop.stop_requested() ? CompactionOutcome::Stopped : CompactionOutcome::Failed;
         }
 
-        std::string text = std::format( "{}\n\n{}", kSummaryHeading, *summary );
+        // Each in the voice it is of (Compaction.md 4, step 6): the model's summary, the person's pictures, the program's
+        // words, then what the program said and the message as they were.
+        std::vector<Conversation::Turn> opening;
+        opening.push_back( { Conversation::Role::Assistant,
+            { std::format( "{}\n\n{}", kSummaryHeading, *summary ), Conversation::ContentSource::Model } } );
 
-        if ( !policy.kept.empty() )
+        const auto images = carriedImages( std::span( history ).first( turns_to_replace ), run != nullptr ? &run->message : nullptr, policy );
+
+        if ( !images.empty() )
         {
-            text += std::format( "\n\n{}", kKeptHeading );
-
-            for ( const std::string& entry : policy.kept )
-            {
-                text += std::format( "\n\n{}", entry );
-            }
-        }
-
-        Conversation::Content shortened( std::move( text ), Conversation::ContentSource::Model );
-
-        if ( const auto images = carriedImages( std::span( history ).first( turns_to_replace ), message, policy ); !images.empty() )
-        {
-            shortened.add( Conversation::Content::Text( std::format( "\n\n{}\n", kImagesHeading ), Conversation::ContentSource::Model ) );
+            Conversation::Content pictures;
 
             for ( const Conversation::Content::Part& image : images )
             {
-                shortened.add( image );
+                pictures.add( image );
             }
+
+            opening.push_back( { Conversation::Role::User, std::move( pictures ) } );
         }
 
-        if ( message )
+        if ( std::string words = programWords( images.empty() ? std::string_view{} : kImagesNote, policy.kept ); !words.empty() )
         {
-            addMessageSection( shortened, *message );
+            opening.push_back( { Conversation::Role::System, { std::move( words ), Conversation::ContentSource::Program } } );
+        }
+
+        if ( run != nullptr )
+        {
+            addMessage( opening, run->said, run->message );
         }
 
         // The vector the response holds a reference to stays the same object.
         std::vector<Conversation::Turn> replaced;
         replaced.swap( history );
 
-        history.push_back( { Conversation::Role::User, std::move( shortened ) } );
+        history = std::move( opening );
         history.insert( history.end(),
-            replaced.begin() + static_cast<std::ptrdiff_t>( turns_to_replace + ( message_is_pending ? 1 : 0 ) ), replaced.end() );
+            replaced.begin() + static_cast<std::ptrdiff_t>( turns_to_replace + unanswered ), replaced.end() );
 
         continued_.reset();
 
@@ -1607,84 +1701,70 @@ namespace Mila::Agents
         return CompactionOutcome::Compacted;
     }
 
-    bool Agent::hasTurnsToDrop() const
+    bool Agent::hasTurnsToDrop( const CompactionRun& run ) const
     {
         const std::span<const Conversation::Turn> history = session_.conversation();
+        const std::size_t pending = history.size() - unansweredTurns( run );
 
-        return history.size() > ( isSummaryTurn( history.front() ) ? 2u : 1u );
+        return pending > compactedHead( history.first( pending ) );
     }
 
     template<typename TEmit>
-    void Agent::dropOldestUnread( const Conversation::Content& message, const TEmit& emit )
+    void Agent::dropOldestUnread( const CompactionRun& run, const TEmit& emit )
     {
         const CompactionPolicy& policy = *session_.compaction();
         std::vector<Conversation::Turn>& history = session_.turns();
 
         const dim_t tokens_before = static_cast<dim_t>( encode( render( history ) ).size() );
-        const std::size_t first_droppable = isSummaryTurn( history.front() ) ? 1 : 0;
-        const std::size_t pending = history.size() - 1;
+        const std::size_t pending = history.size() - unansweredTurns( run );
+        const std::size_t first_droppable = compactedHead( std::span( history ).first( pending ) );
 
-        Conversation::Content opening = first_droppable == 1 ? history.front().content
-            : Conversation::Content( std::string( kSummaryHeading ), Conversation::ContentSource::Model );
-        std::string added;
+        // An earlier summary and its pictures stay; the program's words are written again, since they now say that turns
+        // are gone.
+        std::vector<Conversation::Turn> opening;
 
-        if ( !opening.text().contains( kTurnsDroppedNote ) )
+        for ( const Conversation::Turn& turn : std::span( history ).first( first_droppable ) )
         {
-            added += std::format( "\n\n{}", kTurnsDroppedNote );
-        }
-
-        if ( first_droppable == 0 && !policy.kept.empty() )
-        {
-            added += std::format( "\n\n{}", kKeptHeading );
-
-            for ( const std::string& entry : policy.kept )
+            if ( turn.role != Conversation::Role::System )
             {
-                added += std::format( "\n\n{}", entry );
+                opening.push_back( turn );
             }
         }
 
-        opening.add( Conversation::Content::Text( std::move( added ), Conversation::ContentSource::Model ) );
+        opening.push_back( { Conversation::Role::System,
+            { programWords( kTurnsDroppedNote, policy.kept ), Conversation::ContentSource::Program } } );
 
-        // The opening joins the first turn kept, or the message as a summary's turn does, so that a template that
-        // wants turns to alternate is given what it always is.
         const auto keepingFrom = [&]( std::size_t first )
             {
-                std::vector<Conversation::Turn> remaining( history.begin() + static_cast<std::ptrdiff_t>( first ), history.end() );
+                std::vector<Conversation::Turn> remaining = opening;
+                remaining.insert( remaining.end(), history.begin() + static_cast<std::ptrdiff_t>( first ), history.end() );
 
                 for ( Conversation::Turn& turn : remaining )
                 {
                     turn.reasoning.clear();
                 }
 
-                Conversation::Content joined = opening;
-
-                if ( first == pending )
-                {
-                    addMessageSection( joined, message );
-                } else {
-                    joined.add( Conversation::Content::Text( "\n\n", Conversation::ContentSource::Model ) );
-
-                    for ( const Conversation::Content::Part& part : remaining.front().content.parts() )
-                    {
-                        joined.add( part );
-                    }
-                }
-
-                remaining.front().content = std::move( joined );
-
                 return remaining;
+            };
+
+        // What is left goes on from a message, with what the program said before it.
+        const auto opensAMessage = [&]( std::size_t index )
+            {
+                return history[ index ].role == Conversation::Role::System
+                    || ( history[ index ].role == Conversation::Role::User
+                        && ( index == first_droppable || history[ index - 1 ].role != Conversation::Role::System ) );
             };
 
         std::size_t first = first_droppable;
         std::vector<Conversation::Turn> remaining = keepingFrom( first );
 
         while ( first < pending
-            && ( history[ first ].role != Conversation::Role::User
+            && ( !opensAMessage( first )
                 || static_cast<dim_t>( encode( render( remaining ) ).size() ) >= compactionTrigger( policy ) ) )
         {
             ++first;
 
-            if ( history[ first ].role == Conversation::Role::User )
+            if ( first == pending || opensAMessage( first ) )
             {
                 remaining = keepingFrom( first );
             }
@@ -1744,7 +1824,7 @@ namespace Mila::Agents
     }
 
     template<typename TEmit>
-    bool Agent::answerCall( const Conversation::ToolCall& call, const TEmit& emit, std::stop_token halted, ResponseClock& clock, CompactionRun& compaction, bool placed )
+    bool Agent::answerCall( const Conversation::ToolCall& call, const TEmit& emit, std::stop_token halted, ResponseClock& clock, CompactionRun& compaction )
     {
         Session::Asker ask;
 
@@ -1762,9 +1842,7 @@ namespace Mila::Agents
 
         const ResultRoom room = roomForResult( call );
 
-        ToolOutcome outcome = placed
-            ? session_.gate().runPlaced( call.name, call.arguments, halted, session_.limits(), room )
-            : session_.gate().answer( call.name, call.arguments, ask, halted, session_.limits(), room );
+        ToolOutcome outcome = session_.gate().answer( call.name, call.arguments, ask, halted, session_.limits(), room );
 
         if ( outcome.stopped )
         {

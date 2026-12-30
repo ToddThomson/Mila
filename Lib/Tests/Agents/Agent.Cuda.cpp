@@ -1879,7 +1879,7 @@ namespace Mila::Tests::AI
         EXPECT_EQ( conversation()[ 0 ].content.text(), "Say hello." );
     }
 
-    TEST_F( AgentCompactsOnGemmaCuda, BeforeAResponseTheHistoryBecomesOneTurnHoldingTheSummaryKeptTextAndMessage )
+    TEST_F( AgentCompactsOnGemmaCuda, BeforeAResponseTheHistoryBecomesTheModelsSummaryTheProgramsWordsAndTheMessage )
     {
         const std::vector<Conversation::Turn> earlier = earlierTurns( 3 );
 
@@ -1901,15 +1901,15 @@ namespace Mila::Tests::AI
         EXPECT_EQ( replaced_.front(), earlier.size() );
         EXPECT_EQ( compacted_summaries_.front(), kSummary );
 
-        ASSERT_EQ( conversation().size(), 2u );
-        const Conversation::Turn& turn = conversation().front();
-
-        EXPECT_EQ( turn.role, Conversation::Role::User );
-        EXPECT_NE( turn.content.text().find( kSummary ), std::string::npos );
-        EXPECT_NE( turn.content.text().find( "Always name the warehouse." ), std::string::npos );
-        EXPECT_NE( turn.content.text().find( "Never guess." ), std::string::npos );
-        EXPECT_TRUE( turn.content.text().ends_with( "Say hello." ) ) << turn.content.text();
-        EXPECT_EQ( conversation()[ 1 ].role, Conversation::Role::Assistant );
+        ASSERT_EQ( conversation().size(), 4u );
+        EXPECT_EQ( conversation()[ 0 ].role, Conversation::Role::Assistant ) << "the summary is the model's writing";
+        EXPECT_TRUE( conversation()[ 0 ].content.text().ends_with( kSummary ) ) << conversation()[ 0 ].content.text();
+        EXPECT_EQ( conversation()[ 1 ].role, Conversation::Role::System ) << "what is kept is the program's";
+        EXPECT_NE( conversation()[ 1 ].content.text().find( "Always name the warehouse." ), std::string::npos );
+        EXPECT_NE( conversation()[ 1 ].content.text().find( "Never guess." ), std::string::npos );
+        EXPECT_EQ( conversation()[ 2 ].role, Conversation::Role::User );
+        EXPECT_EQ( conversation()[ 2 ].content.text(), "Say hello." ) << "the message is the person's words and nothing else";
+        EXPECT_EQ( conversation()[ 3 ].role, Conversation::Role::Assistant );
 
         EXPECT_NE( agent_->prompt( "Next." ).text.find( "You are terse." ), std::string::npos )
             << "the system prompt left with the history";
@@ -1930,12 +1930,48 @@ namespace Mila::Tests::AI
         EXPECT_EQ( response.compactions, 1 );
         EXPECT_EQ( response.rounds, 2 );
 
-        ASSERT_GE( conversation().size(), 4u );
-        EXPECT_NE( conversation()[ 0 ].content.text().find( "What is the weather in Paris right now?" ), std::string::npos );
-        EXPECT_EQ( conversation()[ 1 ].role, Conversation::Role::Assistant );
-        EXPECT_EQ( conversation()[ 1 ].tool_calls.size(), arguments_seen_.size() );
-        EXPECT_EQ( conversation()[ 2 ].role, Conversation::Role::Tool );
-        EXPECT_EQ( conversation()[ 2 ].content.text(), result );
+        ASSERT_GE( conversation().size(), 5u );
+        EXPECT_EQ( conversation()[ 0 ].role, Conversation::Role::Assistant );
+        EXPECT_EQ( conversation()[ 1 ].role, Conversation::Role::User );
+        EXPECT_EQ( conversation()[ 1 ].content.text(), "What is the weather in Paris right now?" );
+        EXPECT_EQ( conversation()[ 2 ].role, Conversation::Role::Assistant );
+        EXPECT_EQ( conversation()[ 2 ].tool_calls.size(), arguments_seen_.size() );
+        EXPECT_EQ( conversation()[ 3 ].role, Conversation::Role::Tool );
+        EXPECT_EQ( conversation()[ 3 ].content.text(), result );
+    }
+
+    TEST_F( AgentCompactsOnGemmaCuda, WhatTheProgramSaidStaysBeforeTheMessageAcrossACompaction )
+    {
+        const std::string said = "Today is Wednesday. The user is in the project \"Shed\".";
+
+        // Before the response: neither has been read yet, so neither is summarized.
+        agent_->session().openConversation( earlierTurns( 3 ) );
+        agent_->session().withCompaction( writtenHere( 2000 ) );
+
+        Response response = agent_->respond( "Say hello.", said );
+
+        EXPECT_EQ( response.compactions, 1 );
+        ASSERT_EQ( summarized_.size(), 1u );
+        EXPECT_EQ( summarized_.front(), 6u ) << "what waits for a reply is no history";
+        ASSERT_EQ( conversation().size(), 4u );
+        EXPECT_EQ( conversation()[ 1 ].role, Conversation::Role::System );
+        EXPECT_EQ( conversation()[ 1 ].content.text(), said );
+        EXPECT_EQ( conversation()[ 2 ].content.text(), "Say hello." );
+
+        // Between its rounds: both stay as they were said, beside the call and its result.
+        allowEveryCall();
+        agent_->session().openConversation( earlierTurns( 1 ) );
+        agent_->session().withCompaction( writtenHere( 3000 ) );
+        tool_body_ = []( std::stop_token ) { return paddingOf( 3 ); };
+
+        response = agent_->respond( "What is the weather in Paris right now?", said );
+
+        ASSERT_FALSE( arguments_seen_.empty() ) << "Gemma answered without calling the tool: " << response.text;
+        EXPECT_EQ( response.compactions, 1 );
+        ASSERT_GE( conversation().size(), 6u );
+        EXPECT_EQ( conversation()[ 1 ].content.text(), said );
+        EXPECT_EQ( conversation()[ 2 ].content.text(), "What is the weather in Paris right now?" );
+        EXPECT_EQ( conversation()[ 3 ].tool_calls.size(), arguments_seen_.size() );
     }
 
     TEST_F( AgentCompactsOnGemmaCuda, AResultThatWouldBeCutIsKeptWholeWhenCompactingMakesItsRoom )
@@ -2258,7 +2294,7 @@ namespace Mila::Tests::AI
 
         EXPECT_EQ( response.status, GenerateStatus::ContextOverflow );
         ASSERT_EQ( conversation().size(), 1u );
-        EXPECT_TRUE( conversation().front().content.text().ends_with( long_summary ) ) << "the message stayed in the summary's turn";
+        EXPECT_TRUE( conversation().front().content.text().ends_with( long_summary ) ) << "the message stayed with the summary";
     }
 
     TEST_F( AgentCompactsOnGemmaCuda, AToolAllowedForTheConversationStaysAllowedAcrossACompaction )
@@ -2358,11 +2394,12 @@ namespace Mila::Tests::AI
         EXPECT_TRUE( compacted_summaries_.front().empty() );
 
         ASSERT_GE( conversation().size(), 2u );
-        EXPECT_EQ( conversation().front().role, Conversation::Role::User );
+        EXPECT_EQ( conversation().front().role, Conversation::Role::System );
         EXPECT_NE( conversation().front().content.text().find( "are gone" ), std::string::npos ) << "the model was not told";
         EXPECT_NE( conversation().front().content.text().find( "Never guess." ), std::string::npos );
-        EXPECT_NE( conversation().front().content.text().find( earlier[ dropped_.front() ].content.text() ), std::string::npos )
-            << "the first turn kept lost its text to the opening";
+        EXPECT_EQ( conversation()[ 1 ].role, Conversation::Role::User );
+        EXPECT_EQ( conversation()[ 1 ].content.text(), earlier[ dropped_.front() ].content.text() )
+            << "the first turn kept does not hold the person's words alone";
     }
 
     TEST_F( AgentCompactsOnGemmaCuda, AnEarlierSummaryStaysWhenTheOldestTurnsAreDropped )
@@ -2400,7 +2437,9 @@ namespace Mila::Tests::AI
         EXPECT_EQ( response.status, GenerateStatus::Success ) << to_string( response.status );
         ASSERT_EQ( dropped_.size(), 1u );
         EXPECT_EQ( dropped_.front(), 2u );
-        EXPECT_TRUE( conversation().front().content.text().ends_with( "Say hello." ) ) << conversation().front().content.text();
+        ASSERT_GE( conversation().size(), 2u );
+        EXPECT_NE( conversation()[ 0 ].content.text().find( "are gone" ), std::string::npos ) << conversation()[ 0 ].content.text();
+        EXPECT_EQ( conversation()[ 1 ].content.text(), "Say hello." );
     }
 
     TEST_F( AgentCompactsOnGemmaCuda, NothingIsDroppedUnreadUnlessAMessageIsWaiting )
@@ -2462,7 +2501,7 @@ namespace Mila::Tests::AI
     {
         int ran = 0;
 
-        for ( const auto* name : { "gemma-4-12b-it-q4_0", "gemma-4-12b-it-fp4", "llama-3.1-8b-instruct-fp4", "Qwen3.8-27B-fp4" } )
+        for ( const auto* name : { "gemma-4-12b-it-q4_0", "gemma-4-12b-it-fp4", "llama-3.1-8b-instruct-fp4", "Qwen3.8-27B-fp4", "qwen4-35b-a3b-q4_0-q8_0" } )
         {
             const auto installed = firstInstalled( { name } );
 
@@ -2499,85 +2538,65 @@ namespace Mila::Tests::AI
     }
 
     /**
-     * Every family: a call the program places after the message runs unasked, ahead of the first round, and its result
-     * joins the conversation. The answer is asked only of a family whose models answer from a result: Llama 3.1 8B and
-     * 3.2 3B call again or doubt it, whoever made the call and at any precision.
+     * Every family: what the program says stands in its own name before the message, is answered from, and may be the last
+     * thing said, when the reply begins from it with no message.
      */
-    TEST( AgentCuda, EveryFamilyIsGivenTheCallTheProgramPlacedAfterTheMessage )
+    TEST( AgentCuda, EveryFamilyAnswersFromWhatTheProgramSaysInItsOwnName )
     {
         std::string ran;
 
-        // One model of each family, released before the next is planned.
-        for ( const auto& [ installed, answers_from_a_result ] : std::initializer_list<std::pair<std::optional<std::string>, bool>>{
-            { firstInstalled( { "gemma-4-12b-it-fp4", "gemma-4-12b-it-q4_0" } ), true },
-            { firstInstalled( { "Llama-3.1-8B-Instruct-fp4", "Llama-3.1-8B-Instruct-fp8" } ), false },
-            { firstInstalled( { "Llama-3.2-3B-Instruct-bf16", "Llama-3.2-3B-Instruct-fp4" } ), false },
-            { firstInstalled( { "Qwen3.8-27B-fp4", "Qwen3.8-27B-cb2-3", "Qwen3.8-27B-fp4-cb3" } ), true } } )
+        for ( const auto& installed : { firstInstalled( { "gemma-4-12b-it-q4_0", "gemma-4-12b-it-fp4" } ),
+            firstInstalled( { "Llama-3.2-3B-Instruct-bf16", "Llama-3.2-3B-Instruct-fp4", "Llama-3.1-8B-Instruct-fp4" } ),
+            firstInstalled( { "qwen4-35b-a3b-q4_0-q8_0", "qwen4-35b-a3b-q4_0" } ) } )
         {
             if ( whyNotRunnable( installed ).has_value() )
             {
                 continue;
             }
 
-            int asked = 0;
-            int asked_about_placed = 0;
+            Session session;
+            session.withSystemPrompt( "You answer in one short sentence." );
 
-            auto agent = Agent::create( *installed, *requestThatFits( *installed ), Session{}
-                .withTool( Tool{ "read_notes", "Read the notes kept for this conversation.", R"({"type":"object","properties":{}})",
+            // With a tool offered, which some templates write into the first turn, except to Llama 3.2 3B, which calls whatever
+            // tool it is offered for every question.
+            if ( !installed->starts_with( "Llama-3.2-3B" ) )
+            {
+                session.withTool( Tool{ "read_notes", "Read the user's notes, when they ask for them.", R"({"type":"object","properties":{}})",
                     []( std::string_view, const ToolGrant&, std::stop_token )
                     {
-                        return ToolResult( "Note kept for this project: the code word is HELIOTROPE.", ResultOrigin::Application );
+                        return ToolResult( "There are no notes.", ResultOrigin::Application );
                     } } )
-                .onAsk( [&asked]( const ToolQuestion& )
-                    {
-                        ++asked;
+                    .onAsk( []( const ToolQuestion& ) { return ToolAnswer::Once; } );
+            }
 
-                        return ToolAnswer::Deny;
-                    } ) );
+            auto agent = Agent::create( *installed, *requestThatFits( *installed ), std::move( session ) );
 
             agent.model().model().seedSampler( 7 );
 
-            std::vector<AgentEvent::Kind> kinds;
-            std::optional<ToolDecision> decision;
-            bool exposes = true;
+            const std::string said = "The user is in their project \"Heliotrope\".";
+            const Response answered = agent.respond( "What is the name of the project I am in?", said );
 
-            const std::vector<Conversation::ToolCall> placed{ { "read_notes", "{}" } };
-            const Response response = agent.respond( "What is the code word? Answer with the word alone.", placed,
-                [&]( const AgentEvent& event )
-                {
-                    kinds.push_back( event.kind );
-
-                    if ( event.kind == AgentEvent::Kind::ToolCalled && !decision )
-                    {
-                        decision = event.decision;
-                        asked_about_placed = asked;
-                        exposes = event.exposes;
-                    }
-                } );
-
-            if ( answers_from_a_result )
-            {
-                EXPECT_EQ( response.status, GenerateStatus::Success ) << *installed;
-                EXPECT_TRUE( saysTheCodeWord( response.text ) ) << *installed << ": " << response.text;
-            }
-
-            EXPECT_EQ( asked_about_placed, 0 ) << *installed;
-
-            ASSERT_FALSE( kinds.empty() ) << *installed;
-            EXPECT_EQ( kinds.front(), AgentEvent::Kind::ToolCalled ) << *installed << ": the placed call was not reported first";
-            EXPECT_EQ( decision, ToolDecision::PlacedByProgram ) << *installed;
-            EXPECT_FALSE( exposes ) << *installed << ": a result in the program's own words exposed the conversation";
-            EXPECT_FALSE( agent.session().gate().isExposed() ) << *installed;
+            EXPECT_EQ( answered.status, GenerateStatus::Success ) << *installed;
+            EXPECT_TRUE( saysTheCodeWord( answered.text ) ) << *installed << ": " << answered.text;
 
             const auto conversation = agent.session().conversation();
 
-            ASSERT_GE( conversation.size(), 4u ) << *installed;
-            EXPECT_EQ( conversation[ 0 ].role, Conversation::Role::User ) << *installed;
-            EXPECT_EQ( conversation[ 1 ].role, Conversation::Role::Assistant ) << *installed;
-            ASSERT_EQ( conversation[ 1 ].tool_calls.size(), 1u ) << *installed;
-            EXPECT_EQ( conversation[ 1 ].tool_calls.front().name, "read_notes" ) << *installed;
-            EXPECT_EQ( conversation[ 2 ].role, Conversation::Role::Tool ) << *installed;
-            EXPECT_TRUE( saysTheCodeWord( conversation[ 2 ].content.text() ) ) << *installed << ": " << conversation[ 2 ].content.text();
+            ASSERT_GE( conversation.size(), 3u ) << *installed;
+            EXPECT_EQ( conversation[ 0 ].role, Conversation::Role::System ) << *installed;
+            EXPECT_EQ( conversation[ 0 ].content.text(), said ) << *installed;
+            EXPECT_EQ( conversation[ 1 ].role, Conversation::Role::User ) << *installed;
+            EXPECT_EQ( conversation[ 1 ].content.text(), "What is the name of the project I am in?" ) << *installed;
+
+            const std::size_t before = conversation.size();
+            const Response begun = agent.respond( Conversation::Content{}, "The user closed the program calc.exe, which had exit code 0." );
+
+            EXPECT_EQ( begun.status, GenerateStatus::Success ) << *installed;
+            EXPECT_FALSE( begun.text.empty() ) << *installed << " had nothing to say when only the program had spoken";
+            ASSERT_GT( agent.session().conversation().size(), before + 1 ) << *installed;
+            EXPECT_EQ( agent.session().conversation()[ before ].role, Conversation::Role::System ) << *installed;
+            EXPECT_EQ( agent.session().conversation()[ before + 1 ].role, Conversation::Role::Assistant )
+                << *installed << ": a message nobody wrote joined the conversation";
+            EXPECT_FALSE( agent.session().gate().isExposed() ) << *installed;
             ran += ( ran.empty() ? "" : ", " ) + *installed;
         }
 
@@ -2589,18 +2608,15 @@ namespace Mila::Tests::AI
         RecordProperty( "models", ran );
     }
 
-    TEST_F( AgentOnGemmaCuda, APlacedCallOfAToolNotOfferedIsRefusedBeforeTheMessageJoins )
+    TEST_F( AgentOnGemmaCuda, AReplyNeedsSomethingSaidAndOneThatDoesNotFitLeavesNothingBehind )
     {
-        const std::vector<Conversation::ToolCall> placed{ { "read_notes", "{}" } };
-
-        EXPECT_THROW( (void)agent_->respond( "Hello.", placed ), std::invalid_argument );
+        EXPECT_THROW( (void)agent_->respond( Conversation::Content{}, "" ), std::invalid_argument );
         EXPECT_TRUE( agent_->session().conversation().empty() );
 
-        const std::vector<Conversation::ToolCall> wrong{ { "get_weather", "{}" } };
+        const Response response = agent_->respond( paddingOf( 12 ), "Today is Wednesday." );
 
-        EXPECT_THROW( (void)agent_->respond( "Hello.", wrong ), std::invalid_argument ) << "arguments the tool refuses";
-        EXPECT_TRUE( agent_->session().conversation().empty() );
-        EXPECT_TRUE( arguments_seen_.empty() );
+        EXPECT_EQ( response.status, GenerateStatus::ContextOverflow );
+        EXPECT_TRUE( agent_->session().conversation().empty() ) << "what the program said stayed without its message";
     }
 
     TEST( AgentCuda, QwenClearsReasoningAloneWhenThatIsEnough )

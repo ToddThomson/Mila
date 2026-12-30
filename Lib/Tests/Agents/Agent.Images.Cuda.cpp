@@ -203,9 +203,12 @@ namespace Mila::Tests::AI
         ( void )agent_->compact();
 
         const auto turns = agent_->session().conversation();
-        ASSERT_FALSE( turns.empty() );
-        ASSERT_EQ( turns.front().content.images().size(), 1u ) << turns.front().content.text();
-        EXPECT_EQ( turns.front().content.images().front(), *harbour_ );
+        ASSERT_EQ( turns.size(), 3u );
+        EXPECT_EQ( turns[ 0 ].role, Conversation::Role::Assistant ) << "the summary is the model's writing";
+        EXPECT_EQ( turns[ 1 ].role, Conversation::Role::User ) << "the picture is the person's";
+        ASSERT_EQ( turns[ 1 ].content.images().size(), 1u ) << turns[ 1 ].content.text();
+        EXPECT_EQ( turns[ 1 ].content.images().front(), *harbour_ );
+        EXPECT_EQ( turns[ 2 ].role, Conversation::Role::System ) << "what the picture is, the program says";
         EXPECT_FALSE( agent_->session().exposure().empty() );
 
         const Response after = agent_->respond( "What stands on the point to the right in the picture? Answer in one sentence." );

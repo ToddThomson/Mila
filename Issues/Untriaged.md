@@ -213,3 +213,11 @@ the turn hold what was read, so the first can be checked in code. No made-up add
 
 Word: *honest*. An absence, in the specs and the code. A project's note is replaced whole and a remembered item deleted, so what was wrong goes without a word to the person who may have relied on it, and the reply that said it stays as it was. Section 1.1 of the vision
 keeps a belief shown wrong, marked refuted, in a project's journal, and that is not built. Found while adding honesty to the vision.
+
+## A model that finds nothing can search again and again until the person stops it
+
+`Lib/Src/Agents/RepetitionGuard.ixx`, `Apps/Assistant/Session/Src/Implementation/SessionProcess.Turn.cpp` @ 9839d476
+
+Asked in one project about a flight noted in another, Gemma 4 12B searched 108 and 115 times in one reply, other words each time, and was still going when the test stopped it at 40 seconds. In eight chats asked that at +245, two did so and three more made 35 to 54 calls. At
++246 the most in eight was 26. The repetition guard counts the same calls with nothing changing, so new words pass it, and Mila Assistant sets no limit on rounds. Two causes: no tool reaches the other project (`AssistantWhatTheModelIsTold.md` 5, one search, takes most of it away), and
+nothing counts searches that found nothing. Whether the guard should count those is the library's question. Found while measuring what the model is told.
