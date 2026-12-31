@@ -21,6 +21,7 @@ import Assistant.ProjectPlacement;
 import Assistant.ProjectPlan;
 import Assistant.ProjectStore;
 import Assistant.ProjectsFolder;
+import Assistant.RecordSearch;
 import Assistant.WorkspaceFolder;
 import Assistant.ExposureRecord;
 import Assistant.MemoryHolder;
@@ -230,7 +231,7 @@ namespace Mila::Assistant
         }
     }
 
-    Mila::Agents::ToolResult SessionProcess::readProjectNotes()
+    Mila::Agents::ToolResult SessionProcess::readProjectNotes( bool marked )
     {
         const std::optional<nlohmann::json> project = projectOf( conversation_project_ );
 
@@ -240,38 +241,39 @@ namespace Mila::Assistant
                 Mila::Agents::ResultOrigin::Application );
         }
 
-        const std::string name = project->value( "name", std::string{} );
-        const nlohmann::json current = projects_.understanding( conversation_project_ ).value( "current", nlohmann::json( nullptr ) );
+        const nlohmann::json understanding = projects_.understanding( conversation_project_ );
+        const nlohmann::json note = understanding.value( marked ? "marked" : "current", nlohmann::json( nullptr ) );
 
-        // The app's call has no question before it, so it is announced here, as the model's calls are when asked.
-        if ( announced_call_id_.empty() )
+        // The title of the chat it was written in, unless that chat has read from outside: its title may come from there, and
+        // the clean note's answer marks nothing.
+        std::string title;
+
+        if ( note.is_object() )
         {
-            announceCall( WorkspaceTools::kReadProjectNotesName, "{}" );
+            const nlohmann::json source = note.value( "source", nlohmann::json::object() );
+            const nlohmann::json reference = source.is_object() ? source.value( "ref", nlohmann::json::object() ) : nlohmann::json::object();
+            const std::string from = reference.is_object() ? reference.value( "conversation", std::string{} ) : std::string{};
+            const std::optional<nlohmann::json> written_in = from.empty() ? std::nullopt : store_.load( from );
+
+            if ( written_in.has_value() && ( marked || !chatIsExposed( *written_in ) ) )
+            {
+                title = written_in->value( "title", std::string{} );
+            }
         }
 
-        nlohmann::json& stored = storedCall( announced_call_id_ );
+        const std::string name = project->value( "name", std::string{} );
+        const nlohmann::json answer = marked ? markedNotesAnswer( understanding, name, title ) : cleanNotesAnswer( understanding, name, title );
 
-        if ( !current.is_object() )
+        if ( announced_call_id_.empty() )
         {
-            stored[ "given" ] = nullptr;
-
-            return Mila::Agents::ToolResult( std::format( "The project \"{}\" has no notes yet.", name ),
-                Mila::Agents::ResultOrigin::Application );
+            announceCall( marked ? WorkspaceTools::kReadMarkedNotesName : WorkspaceTools::kReadProjectNotesName, "{}" );
         }
 
         // What a note written here rests on, so deleting any chat it was drawn from clears that note too (8).
-        stored[ "given" ] = { { "id", current.value( "id", std::string{} ) },
-            { "derived_from", current.value( "derived_from", nlohmann::json::array() ) } };
+        storedCall( announced_call_id_ )[ "given" ] = answer[ "given" ];
 
-        const nlohmann::json source = current.value( "source", nlohmann::json::object() );
-        const nlohmann::json reference = source.is_object() ? source.value( "ref", nlohmann::json::object() ) : nlohmann::json::object();
-        const std::string from = reference.is_object() ? reference.value( "conversation", std::string{} ) : std::string{};
-        const std::optional<nlohmann::json> written_in = from.empty() ? std::nullopt : store_.load( from );
-
-        // A note drawn from a chat that had read from outside may not direct Mila, accepted or not (5.6).
-        return Mila::Agents::ToolResult(
-            notesText( current, name, written_in.has_value() ? written_in->value( "title", std::string{} ) : std::string{} ),
-            current.value( "exposed", true ) ? Mila::Agents::ResultOrigin::Outside : Mila::Agents::ResultOrigin::Application );
+        return Mila::Agents::ToolResult( answer[ "text" ].get<std::string>(),
+            marked && answer[ "given" ].is_object() ? Mila::Agents::ResultOrigin::Outside : Mila::Agents::ResultOrigin::Application );
     }
 
     std::string SessionProcess::noteUnderstanding( const std::string& arguments )
@@ -283,19 +285,20 @@ namespace Mila::Assistant
             return "This chat is in no project, so there is nothing to note.";
         }
 
-        // A note replaces the project's whole, so a chat that never read the current one would drop what it holds: it
-        // reads it first (phase 7's decisions).
-        const nlohmann::json current = projects_.understanding( conversation_project_ ).value( "current", nlohmann::json( nullptr ) );
+        // A note replaces the whole of its kind, so a chat that never read what it replaces would drop what that holds: it
+        // reads it first (AssistantWhatTheModelIsTold.md 5.1).
+        const bool exposed = !session().exposure().empty();
+        const std::string_view unread = notesToReadFirst( projects_.understanding( conversation_project_ ), exposed, conversation_messages_, turn_calls_ );
 
-        if ( current.is_object() && !noteGivenIn( conversation_messages_, turn_calls_, current.value( "id", std::string{} ) ) )
+        if ( !unread.empty() )
         {
-            return "Not noted: this chat has not read the project's current notes. Call read_project_notes, then write the "
-                "whole note again, keeping what still holds.";
+            return std::format( "Not noted: this chat has not read all the notes the project has. Call {}, then write the whole note "
+                "again, keeping what still holds.", unread );
         }
 
         const std::string call_id = announced_call_id_;
         const nlohmann::json written = noteFromArguments( arguments, newStoreIdentifier( "note" ), conversation_id_, call_id,
-            givenDerivedFrom( conversation_messages_, turn_calls_ ), !session().exposure().empty(), model_.name(), timestamp() );
+            givenDerivedFrom( conversation_messages_, turn_calls_ ), exposed, model_.name(), timestamp() );
 
         if ( !written.contains( "note" ) )
         {
@@ -315,7 +318,7 @@ namespace Mila::Assistant
             return std::format( "Not noted: the note could not be kept ({}).", failure.what() );
         }
 
-        recordEvent( { { "kind", where == "waiting" ? "understanding.waiting" : "understanding.noted" }, { "who", "mila" },
+        recordEvent( { { "kind", where == "marked" ? "understanding.marked" : "understanding.noted" }, { "who", "mila" },
             { "project", conversation_project_ }, { "conversation", conversation_id_ }, { "name", project->value( "name", std::string{} ) } } );
 
         if ( !call_id.empty() )
@@ -325,60 +328,33 @@ namespace Mila::Assistant
 
         sendProjects();
 
-        if ( where == "waiting" )
+        if ( where == "marked" )
         {
-            return std::format( "Noted. This chat has read from outside, so the note waits for the user to accept it on the "
-                "project {} before new chats there are given it. {}", project->value( "name", std::string{} ), kNotedReply );
+            return std::format( "Noted for the project {}, apart from the notes written before anything was read from outside, since "
+                "this chat has read files, pages or something pasted. {}", project->value( "name", std::string{} ), kNotedReply );
         }
 
-        return std::format( "Noted for the project {}; new chats in it are given this note. {}", project->value( "name", std::string{} ),
+        return std::format( "Noted for the project {}; later chats in it can read this note. {}", project->value( "name", std::string{} ),
             kNotedReply );
     }
 
-    void SessionProcess::decideNote( const nlohmann::json& request )
-    {
-        const std::string id = request.value( "project", std::string{} );
-        const std::optional<nlohmann::json> project = projectOf( id );
-
-        if ( !project.has_value() )
-        {
-            sendError( "That project is no longer stored.", nullptr );
-
-            return;
-        }
-
-        const bool accept = request.value( "decision", std::string{} ) == "accept";
-        nlohmann::json understanding = projects_.understanding( id );
-
-        if ( !decideWaiting( understanding, request.value( "id", std::string{} ), accept, timestamp() ) )
-        {
-            sendError( "That note is no longer waiting.", nullptr );
-            sendProjects();
-
-            return;
-        }
-
-        projects_.saveUnderstanding( id, understanding );
-        recordEvent( { { "kind", accept ? "understanding.accepted" : "understanding.declined" }, { "project", id },
-            { "name", project->value( "name", std::string{} ) } } );
-
-        sendProjects();
-        sendActivity( {} );
-    }
-
-    void SessionProcess::changeUnderstanding( const std::string& project_id, const nlohmann::json& value )
+    void SessionProcess::changeUnderstanding( const std::string& project_id, const std::string& note_id, const nlohmann::json& value )
     {
         const std::optional<nlohmann::json> project = projectOf( project_id );
         nlohmann::json understanding = projects_.understanding( project_id );
+        const std::string where = placeOfNote( understanding, note_id );
+
+        // Written again by Mila since the page showed it, so the change was of words that are no longer there.
+        if ( where.empty() )
+        {
+            sendError( "Mila has written that note again since. Look at it as it is now.", nullptr );
+
+            return;
+        }
 
         if ( value.is_null() )
         {
-            if ( !understanding[ "current" ].is_object() )
-            {
-                return;
-            }
-
-            understanding[ "current" ] = nullptr;
+            understanding[ where ] = nullptr;
             projects_.saveUnderstanding( project_id, understanding );
             recordEvent( { { "kind", "understanding.cleared" }, { "project", project_id },
                 { "name", project->value( "name", std::string{} ) } } );
@@ -386,7 +362,7 @@ namespace Mila::Assistant
             return;
         }
 
-        std::variant<nlohmann::json, std::string> edited = editedNote( understanding[ "current" ], value, newStoreIdentifier( "note" ), timestamp() );
+        std::variant<nlohmann::json, std::string> edited = editedNote( understanding[ where ], value, newStoreIdentifier( "note" ), timestamp() );
 
         if ( std::holds_alternative<std::string>( edited ) )
         {
@@ -395,7 +371,7 @@ namespace Mila::Assistant
             return;
         }
 
-        understanding[ "current" ] = std::move( std::get<nlohmann::json>( edited ) );
+        understanding[ where ] = std::move( std::get<nlohmann::json>( edited ) );
         projects_.saveUnderstanding( project_id, understanding );
         recordEvent( { { "kind", "understanding.edited" }, { "project", project_id },
             { "name", project->value( "name", std::string{} ) } } );
@@ -533,6 +509,19 @@ namespace Mila::Assistant
         {
             const std::string id = project.value( "id", std::string{} );
             nlohmann::json understanding = projects_.understanding( id );
+
+            try
+            {
+                if ( const nlohmann::json suggestion = projects_.suggestion( id );
+                    suggestion.is_object() && suggestion.value( "conversation", std::string{} ) == conversation_id )
+                {
+                    projects_.saveSuggestion( id, nullptr );
+                }
+            }
+            catch ( const std::exception& failure )
+            {
+                sendError( std::format( "Instructions suggested in the deleted chat could not be removed: {}", failure.what() ), nullptr );
+            }
 
             if ( clearDerivedFrom( understanding, conversation_id ).empty() )
             {

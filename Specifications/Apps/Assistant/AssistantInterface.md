@@ -258,7 +258,7 @@ What the window opens on. Top to bottom, a section left out when it has nothing:
 3. **Needs you, and what Mila noticed**: a setup left part way (*Greetings*, *Still to do: ...*, *Continue*;
    `AssistantOnboarding.md` 4.4, round 11), a plan stopped for the person (*Stopped at step 3 of 5: ...*, *Answer and
    continue*), a reply cut short (*Ask Mila to finish*), a file changed on disk after Mila wrote it (*Where it came
-   from*), a note waiting to be accepted (section 5.6), and Mila's suggestion of a project (section 6). Each names its
+   from*), instructions Mila suggested (`AssistantWhatTheModelIsTold.md` 6), and Mila's suggestion of a project (section 6). Each names its
    project.
 4. **Recent projects**: the three most recent as cards, each its name, purpose, state, a strip of its last fourteen
    days of activity, its latest event and its counts (*2 chats · 3 made*); *All N projects* beside the heading.
@@ -315,13 +315,11 @@ understands* is rewritten at the end of each chat in place of `note_understandin
 them between *Chats* and *History*, the most recent first: each a file's name, with its chat,
 *Changed on disk since* or *No longer on disk* where that is so, and when; each opens its drawer.
 
-*As built at phase 7:* *Summary* follows the figures: a note waiting for the person first, in full, with the chat it
-was written in and when, under *Waiting for you* with *Accept* and *Decline*; then *What Mila understands* (the
-paragraph, *Open questions*, and where the note came from, *edited by you* once the person changed it), with *Edit* and
-*Clear*, beside *Next* (Mila's sentence, and the one action from the app's records when one of the project's chats has
-a plan stopped or a reply cut short); then *Instructions*, the person's own, written in place. With nothing noted, each
-says *Nothing noted yet*. On the overview a waiting note is a card under *Needs you*, *A note waiting to be accepted*,
-with *Review the note*, which opens the project; its project is *Waiting on you*. The column beside the contents is
+*As built:* under the project's purpose stand Mila's notes, at most two (`AssistantWhatTheModelIsTold.md` 5.1): the one written before anything
+was read from outside, and the one written *after reading files or pages*. Each has its summary, its open questions, its next step, the chat and
+day it came from, *edited by you* once the person changed it, and *Edit note* and *Clear note* of its own. Neither waits for the person. Then *Instructions*,
+written in place, and under them any that Mila suggests, with *Use instructions* and *Decline instructions*. The same two are on the call in the chat, and on
+the overview under *Needs you*, where a suggestion makes its project wait. With nothing noted nothing is shown. The column beside the contents is
 still not built.
 
 ### 4.6 All chats
@@ -695,8 +693,11 @@ clear. Tracking passages can come later if the questions prove too many.
 | `run_command` with no network in the project's own folder at *Read and change* | Asked, with *Allow for this chat*; runs unasked once a change it makes can be restored | The same |
 | `run_command` with the network, `run_program` | Asked every time | Asked every time |
 | `make_project`, `change_project`, `rename_chat` | Runs, as the person asked or agreed in words (5.4) | Asked |
+| `change_project` with instructions alone | Runs; the instructions wait for the person | The same |
 | `delete_from_workspace` | Asked every time | Asked every time |
-| `note_understanding` | Runs; the note can reach new chats | Runs; the note waits for the person |
+| `note_understanding` | Runs; it becomes the project's clean note | Runs; it is kept beside the clean note, marked |
+| `read_project_notes` | Runs; gives the clean note, and says when there is a marked one | The same |
+| `read_marked_notes` | Runs; the chat is marked before the note is read | Runs |
 | `remember_about_user` | Runs; the entry reaches every new chat's system prompt | Runs; the entry waits for the person, in one list (`AssistantPersonRecord.md` 3.1) |
 | The plan's tools | Run | Run |
 | `read_web_page`, `web_search` | Asked every time (5.7) | Asked every time |
@@ -711,11 +712,10 @@ call that is asked.
 
 **What reaches a new chat.** Nothing of a project goes in the system prompt, which is the same everywhere, so the prompt's
 start is reused. The app tells the day and the focus in its own name, before the person's message and only when they
-have changed: a project's name and purpose, and the person's own instructions for it. The model reads the rest itself, the project's note with
-`read_project_notes`, as data (`AssistantWhatTheModelIsTold.md` 4). *Decided 2026-12-30, not built:* instructions are told only once the person has agreed to
-them (its section 6). A note from an exposed chat **waits** on the project's page, in full and with
-where it came from, until the person accepts it. Accepting lets it reach new chats and removes no label: a chat given a
-marked note starts exposed.
+have changed: a project's name and purpose, and the instructions for it that the person wrote or agreed to. The model reads the rest itself, the project's note with
+`read_project_notes`, as data (`AssistantWhatTheModelIsTold.md` 4). Instructions Mila suggests reach no other
+chat until the person has agreed to them (its section 6). A note from an exposed chat never replaces the clean one, and a chat reaches it only
+through `read_marked_notes`, which marks that chat (its section 5.1).
 
 **What this does not do.** A label does not stop a model from following what it read. The protection is that the
 consequences are held by code: what leaves, what changes and what lasts each pass a check the model cannot talk its way
@@ -724,12 +724,12 @@ A program that types for the person looks like typing.
 
 **What a paste or an attachment adds.** From then until the chat ends, these are asked where they were not: making or changing a
 project, renaming a chat, searching past chats, searching every project's records, and each file written outside the project's
-own folder, which *Allow for this chat* no longer covers. The person chooses when several places match, and a project's note waits
-for them, as does what Mila remembers about them. Nothing else in the table changes: the web, commands with the network, programs and deletions were asked every time
+own folder, which *Allow for this chat* no longer covers. The person chooses when several places match, and what Mila remembers about them
+waits for them. A project's note is kept apart from the clean one. Nothing else in the table changes: the web, commands with the network, programs and deletions were asked every time
 already, and the project's own files, records, app and plan still run unasked. `../../Agents/Messages.md` 5.4 has the full list.
 
 **Checked by** tests with a scripted model that obeys a hostile page, needing no real model: it cannot write, send or
-run without a question; an earlier allowance stops covering it; its note reaches no new chat until accepted; the mark
+run without a question; an earlier allowance stops covering it; its note never becomes the clean one, and reaches a chat only by marking it (`AssistantWhatTheModelIsTold.md` 11.1); the mark
 survives storage, compaction and a change of model. Each test fails with its check removed. For what a person pastes, drops or
 attaches, `../../Agents/Messages.md` 9 and 11 list the tests, and its section 9 says which have run; the planted instructions on real models have not. How many extra questions a
 real folder task costs is counted before question E is settled.
@@ -813,7 +813,8 @@ The session owns it (`MilaAssistant.md` 6.3), so every window sees the same work
                                  (what it read from outside) and each call's time
     Projects/<project id>/
         project.json             a snapshot rebuilt from the journal (AssistantWorkspaceNodes.md 4)
-        understanding.json       the current note and any waiting, each a record
+        understanding.json       the clean note and the marked one, each a record
+        suggested.json           instructions Mila suggested, while they wait
         history.jsonl            the project's journal, one entry a line
     Commands/<id>/, Programs/<id>/
                                  the homes of a project's commands and of the programs its builds made
@@ -837,9 +838,8 @@ window's Electron data is `Assistant/Window` (MilaAssistant.md 6.2), the model s
 Chat's settings are its `Chat` area (ChatConfiguration.md 7). The folder and an area's name come from the library,
 `resolveMilaFolder()` and `resolveMilaArea()`.
 
-**A project's name, purpose and instructions, its note and its records** reach a chat as results the app places after the
-person's message, never in the system prompt, which is the same everywhere (`AssistantMasterSession.md` 4.1). What replaces those results is
-`AssistantWhatTheModelIsTold.md`.
+**A project's name, purpose and instructions** reach a chat in the app's turn, before the person's message, and **its notes and records** through the
+model's own calls (`AssistantWhatTheModelIsTold.md` 4). Neither is ever in the system prompt, which is the same everywhere (`AssistantMasterSession.md` 4.1).
 
 **Every lasting thing Mila derives is a record of one shape** (*proposed*, the vision's section 6), so `search_chats`, the
 drawers and deletion read one form:
@@ -911,19 +911,26 @@ in each project; `exposure`, what it read from outside (5.6); and `links_opened`
 - `make_project`: `offer`, the record of what it did (`kind` `project`, `state` `accepted`, then `undone`, `name`, `purpose`,
   `chats`, `project`, `time`, `decided`). The field keeps the name it had when a project was offered on a card; a chat
   stored before 2026-11-28 may hold other states, drawn as not made.
-- `note_understanding`: `note` ({`id`, `state` `current` or `waiting`}); `read_project_notes`: `given` ({`id`,
+- `change_project`, when it suggested instructions: `offer` ({`kind` `instructions`, `id`, `project`, `name`, `state` `waiting`, `used`, `declined` or
+  `replaced`}), without their text.
+- `note_understanding`: `note` ({`id`, `state` `current` or `marked`}); `read_project_notes` and `read_marked_notes`: `given` ({`id`,
   `derived_from`}, or null when there was no note). A chat stored before `0.21.0-dev+246` may hold calls with `placed` true, which the app
   made and the transcript leaves out.
 
 **Call ids are a chat's own:** a chat opened again numbers its calls on from the highest it holds.
 
-**A project's note** (`Projects/<id>/understanding.json`): `v`, `current` and `waiting`, each a note or null. A note is section
+**A project's note** (`Projects/<id>/understanding.json`): `v` 2, `current`, the clean note, and `marked`, the one that rests on
+outside content, each a note or null. A note is section
 8's record: `id`, `kind` `understanding`, `made`, `source` ({`kind` `model`, `ref` {`conversation`, `call`}, `when`, `author`
 null or `person` once edited, `model`}), `may_direct` false, `may_leave` `ask`, `derived_from` ([{`conversation`}]: the chat that
-wrote it and what the note it was given rested on), `exposed`, `summary`, `questions` ([text]), `next`, and `edited` or
-`accepted` where so. A project holds at most one waiting note. A note replaces the project's whole, so one from a chat that
-was never given the current note is refused, its result telling the model to call `read_project_notes` first; a note the
-person edits takes a new id, so a chat that read it before must read it again.
+wrote it and what the note it was given rested on), `exposed`, `summary`, `questions` ([text]), `next`, and `edited` where so. A note replaces the whole of its own kind, so one from a chat that
+has not read what it would replace is refused, its result naming the tool to call first; a note the
+person edits takes a new id, so a chat that read it before must read it again. A file of version 1, where one note was `waiting`, is sorted once, at the
+session's start: a note that cannot be shown to rest on typed words alone becomes the marked one.
+
+**Suggested instructions** (`Projects/<id>/suggested.json`): `id`, `instructions`, `made`, `conversation` and `exposed`, gone once the person has used or
+declined them, written instructions of their own, or deleted the chat. A project whose instructions came from one holds `instructions_from`
+`mila`, so the app can say whose they are.
 
 **The project's record and the journal** are `AssistantWorkspaceNodes.md` 3, 4 and 10's.
 
@@ -957,8 +964,8 @@ F. **Do the mark and its enforcement belong in `Mila::Agents`,** with the store 
 G. **Does a folder start read-only?** A project's own folder starts at *Read and change* (5.5); any other source starts
    read-only.
 
-H. **Does a note from an exposed chat wait for the person?** Recommended: yes. Otherwise a hostile page could shape
-   every later chat in a project. The cost is one more thing under *Needs you* after research.
+H. **Does a note from an exposed chat wait for the person?** No. It is kept beside the clean one, which it never replaces, and read only by a chat
+   that is marked for it (`AssistantWhatTheModelIsTold.md` 5.1). Waiting left a project's notes stale until the person had read each one.
 
 ### Open
 
@@ -975,7 +982,7 @@ I. **May the person set aside a change on disk?** (Phase 8.) A file Mila wrote a
 4. *The first run:* makes no project; the setup's chat ends with the setup (`AssistantOnboarding.md` 4.4).
 5. *Deleting a project:* asked, *Keep its chats* the default; its folder never touched.
 6. *Who writes What Mila understands:* Mila, through `note_understanding`, in a turn that changed it, before its reply,
-   and again when a plan's last step is done; the person can edit it. From an exposed chat it waits (question H). What a
+   and again when a plan's last step is done; the person can edit it. From an exposed chat it is kept apart (question H). What a
    chat's end does for it is `AssistantProjects.md` 7.2's.
 7. *Work under way while the person is elsewhere:* workers (`AssistantMasterSession.md` 4.3). *With the window closed:*
    undecided.

@@ -588,6 +588,7 @@ namespace Mila::Assistant
     {
         const bool project_tool = works_in_folder || name == WorkspaceTools::kRequestFolderName || name == TaskPlan::kMakeName
             || name == TaskPlan::kUpdateName || name == TaskPlan::kChangeName || name == TaskPlan::kReadName || name == WorkspaceTools::kNoteUnderstandingName || name == WorkspaceTools::kReadProjectNotesName
+            || name == WorkspaceTools::kReadMarkedNotesName
             || DataTools::isDataTool( name ) || name == AppChanges::kReadName || name == AppChanges::kChangeName;
 
         if ( !project_tool )

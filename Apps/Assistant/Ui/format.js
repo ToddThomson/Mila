@@ -327,22 +327,6 @@ export function planRows( plan, open = false, stored = true )
     return rows;
 }
 
-/**
- * A chat's details in the project explorer: its note when that waits for the person. Not its files, which the tree above
- * already lists, nor the commands it ran, whose failures are how a build goes rather than something for the person to do
- * (2026-12-01). Each row is as planRows' are, its depth counted from the chat's row, and the note has `note`.
- */
-export function sessionDetails( item, project )
-{
-    const rows = [];
-    const waiting = project?.waiting ?? null;
-
-    if ( waiting !== null && Array.isArray( waiting.derived_from ) && waiting.derived_from.some( ( from ) => from.conversation === item.id ) )
-        rows.push( { key: 'note', depth: 1, text: 'Note waiting for you', className: 'note', note: true } );
-
-    return rows;
-}
-
 /** A compaction's line in the turn, as short as a call's: *Compacted 75,849 → 34,251 tokens*. */
 export function compactionLine( block )
 {
@@ -622,7 +606,13 @@ export function projectEventText( recorded, to, from )
         case 'project.made': return 'Made the project ' + project;
         case 'project.renamed': return typeof recorded.name === 'string' ? 'Renamed a project to ' + recorded.name : 'Renamed a project';
         case 'project.purpose': return 'Changed what ' + project + ' is for';
-        case 'project.instructions': return 'Changed the instructions of ' + project;
+        case 'project.instructions': return ( recorded.suggested === true ? 'Used the instructions Mila suggested for ' : 'Changed the instructions of ' ) + project;
+        case 'instructions.suggested': return 'Suggested instructions for ' + project;
+        case 'instructions.declined': return 'Declined the instructions Mila suggested for ' + project;
+        case 'file.made': return 'Made the folder ' + ( recorded.file ?? '' ) + ' in ' + project;
+        case 'file.renamed': return 'Renamed something in ' + project + ' to ' + ( recorded.file ?? '' );
+        case 'person.kept': return 'Kept something Mila remembered about you';
+        case 'person.removed': return 'Removed something Mila remembered about you';
         case 'project.folder_added': return 'Gave ' + project + ' the folder ' + folder + ( recorded.access === 'read_write' ? ', to read and write' : ', to read' );
         case 'project.folder_access': return ( recorded.access === 'read_write' ? 'Let ' + project + ' change files in ' : 'Kept ' + project + ' to reading ' ) + folder;
         case 'project.folder_removed': return 'Took the folder ' + folder + ' from ' + project;
@@ -634,9 +624,10 @@ export function projectEventText( recorded, to, from )
         case 'suggestion.declined': return to !== null ? 'Kept a chat out of ' + to : 'Declined the project ' + ( recorded.name ?? '' );
         case 'project.undone': return 'Undid the project ' + ( recorded.name ?? '' );
         case 'understanding.noted': return 'Noted what Mila understands of ' + project;
-        case 'understanding.waiting': return 'Wrote a note on ' + project + ' that waits for you';
-        case 'understanding.accepted': return 'Accepted the note waiting on ' + project;
-        case 'understanding.declined': return 'Declined the note waiting on ' + project;
+        case 'understanding.marked': return 'Noted what Mila understands of ' + project + ' after reading files or pages';
+        case 'understanding.waiting': return 'Wrote a note on ' + project + ' after reading files or pages';
+        case 'understanding.accepted': return 'Accepted the note on ' + project;
+        case 'understanding.declined': return 'Declined the note on ' + project;
         case 'understanding.edited': return 'Changed what Mila understands of ' + project;
         case 'understanding.cleared': return recorded.because === 'chat.deleted'
             ? 'Cleared the note on ' + project + ', since a chat it was drawn from was deleted'

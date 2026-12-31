@@ -17,10 +17,11 @@ namespace Mila::Assistant
         constexpr std::string_view kRecordName = "project.json";
         constexpr std::string_view kHistoryName = "history.jsonl";
         constexpr std::string_view kUnderstandingName = "understanding.json";
+        constexpr std::string_view kSuggestionName = "suggested.json";
 
         nlohmann::json noUnderstanding()
         {
-            return { { "v", 1 }, { "current", nullptr }, { "waiting", nullptr } };
+            return { { "v", 2 }, { "current", nullptr }, { "marked", nullptr } };
         }
 
         /// ISO 8601 in UTC to the millisecond, as every entry's time is written.
@@ -184,7 +185,7 @@ namespace Mila::Assistant
             return noUnderstanding();
         }
 
-        for ( const char* where : { "current", "waiting" } )
+        for ( const char* where : { "current", "marked" } )
         {
             if ( !stored->contains( where ) || !( *stored )[ where ].is_object() )
             {
@@ -204,6 +205,41 @@ namespace Mila::Assistant
         }
 
         writeStoreFile( folderOf( id ) / kUnderstandingName, understanding.dump( 2 ) + "\n" );
+    }
+
+    nlohmann::json ProjectStore::suggestion( const std::string& id ) const
+    {
+        if ( !load( id ).has_value() )
+        {
+            return nullptr;
+        }
+
+        std::optional<nlohmann::json> stored = readStoreObject( folderOf( id ) / kSuggestionName );
+
+        return stored.has_value() ? *stored : nlohmann::json( nullptr );
+    }
+
+    void ProjectStore::saveSuggestion( const std::string& id, const nlohmann::json& suggestion ) const
+    {
+        if ( !load( id ).has_value() )
+        {
+            throw std::runtime_error( std::format( "'{}' names no stored project", id ) );
+        }
+
+        if ( suggestion.is_object() )
+        {
+            writeStoreFile( folderOf( id ) / kSuggestionName, suggestion.dump( 2 ) + "\n" );
+
+            return;
+        }
+
+        std::error_code failed;
+        std::filesystem::remove( folderOf( id ) / kSuggestionName, failed );
+
+        if ( failed )
+        {
+            throw std::runtime_error( std::format( "the suggested instructions of '{}' could not be removed: {}", id, failed.message() ) );
+        }
     }
 
     std::filesystem::path ProjectStore::folderOf( const std::string& id ) const

@@ -173,3 +173,27 @@ export function countsLine( summary )
 
     return chats + ( chats === 1 ? ' chat' : ' chats' ) + ' · ' + summary.made + ( summary.made === 1 ? ' file created' : ' files created' );
 }
+
+/** Instructions Mila suggested, with what the person does with them: on the call, the project's page and in the Workspace. */
+export function suggestedParts( project )
+{
+    const suggestion = project.suggested_instructions;
+    const choices = element( 'div', 'notice-actions' );
+
+    for ( const [ label, action, look ] of [ [ 'Use instructions', 'instructions-use', 'button primary' ],
+        [ 'Decline instructions', 'instructions-decline', 'button quiet' ] ] )
+    {
+        const choice = button( look, label, action );
+
+        choice.dataset.project = project.id;
+        choice.dataset.suggestion = suggestion.id;
+        choices.append( choice );
+    }
+
+    const parts = [ element( 'p', 'project-instructions-text', suggestion.instructions === '' ? 'No instructions.' : suggestion.instructions ) ];
+
+    if ( suggestion.exposed === true )
+        parts.push( element( 'p', 'row-sub', 'Written after reading files or pages' ) );
+
+    return [ ...parts, choices ];
+}

@@ -374,10 +374,13 @@ namespace Mila::Assistant
             nlohmann::json item = project;
             item[ "undo" ] = undoable( project, projects );
 
-            // What Mila understands, and a note waiting for the person, which the project's page shows in full (5.6).
+            // Mila's notes of it, the clean one and the one that rests on content from outside, which its page shows.
             const nlohmann::json understanding = projects_.understanding( project.value( "id", std::string{} ) );
             item[ "understanding" ] = understanding.value( "current", nlohmann::json( nullptr ) );
-            item[ "waiting" ] = understanding.value( "waiting", nlohmann::json( nullptr ) );
+            item[ "understanding_marked" ] = understanding.value( "marked", nlohmann::json( nullptr ) );
+
+            // Instructions Mila suggested, which the person uses or declines there or on the call.
+            item[ "suggested_instructions" ] = projects_.suggestion( project.value( "id", std::string{} ) );
 
             // Its plan, which its page and the explorer show: the steps, how far they came and the chat that last worked on
             // them.

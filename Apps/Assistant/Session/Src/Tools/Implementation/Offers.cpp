@@ -376,8 +376,10 @@ namespace Mila::Assistant
 
                 // Mila's offers are not the person's changes; a chat gathered into it is the making itself, and so is the
                 // folder that chat held, which became the project's as it was made. The journal's starting record
-                // changes nothing (AssistantWorkspaceNodes.md 4).
+                // changes nothing (AssistantWorkspaceNodes.md 4). A file or folder is the folder's, which an undo keeps while
+                // anything is in it.
                 return kind == "project.made" || kind == "project.recorded" || kind == "suggestion.made" || kind == "suggestion.declined"
+                    || kind == "instructions.suggested" || kind == "instructions.declined" || kind == "file.made" || kind == "file.renamed"
                     || ( ( kind == "chat.moved" || kind == "project.folder_added" ) && text( event, "suggested" ) == "project" );
             } );
     }

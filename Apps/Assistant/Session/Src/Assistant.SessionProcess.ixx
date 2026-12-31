@@ -165,6 +165,9 @@ namespace Mila::Assistant
         static constexpr std::string_view kOnboardingInstalled = "internal.onboarding_installed";
         static constexpr std::string_view kProgramClosed = "internal.program_closed";
 
+        /// The person made a folder or renamed something in the Project Explorer, which the reading thread did.
+        static constexpr std::string_view kFileChanged = "internal.file_changed";
+
         /// The setup's chat's title, which it keeps once the setup has ended it (AssistantOnboarding.md 4.4).
         static constexpr std::string_view kSetupChatTitle = "Greetings";
 
@@ -363,8 +366,8 @@ namespace Mila::Assistant
         /**
          * @brief The project's note written again by Mila, asked aside as the session's summary is, after a chat whose
          *        work changed the project, so its note never tells of work as still to do once it is done
-         *        (2026-12-16: the Ants note still said to make the app the chat had made). Admitted as note_understanding
-         *        admits one: waiting when the chat read from outside, replacing a note already waiting.
+         *        (2026-12-16: the Ants note still said to make the app the chat had made). It is written from the notes this
+         *        chat may be given and admitted as note_understanding admits one (AssistantWhatTheModelIsTold.md 5.1).
          */
         void renewProjectNote( const std::string& project_id, const std::string& name, bool exposed );
 
@@ -381,8 +384,8 @@ namespace Mila::Assistant
 
         /**
          * @brief What the app says before the person's next message, in its own name: the day, and where the person is, each
-         *        only when the model has not been told it as it is now (AssistantWhatTheModelIsTold.md 4). Empty when nothing
-         *        changed.
+         *        only when the model has not been told it as it is now (AssistantWhatTheModelIsTold.md 4), and what the person
+         *        did in the window since (7). Empty when nothing changed.
          */
         std::string appSays();
 
@@ -393,6 +396,13 @@ namespace Mila::Assistant
         /// Has the day and the place said again with the next message: the model's conversation is a new one, one opened
         /// again, or one that does not hold what was last said.
         void forgetWhatWasSaid();
+
+        /// Has what was said before a message that never joined the conversation said again with the next.
+        void forgetWhatDidNotJoin();
+
+        /// What the person did in the project @p project_id, or to what Mila remembers for an empty id, since the model was
+        /// last told; nothing where this conversation has not been. The journal counts as told from here.
+        std::string newActions( const std::string& project_id );
 
         /// A link the person opened from this chat, kept with it for Activity (AssistantInterface.md 5.7).
         void recordLinkOpened( const std::string& url );
@@ -514,9 +524,27 @@ namespace Mila::Assistant
         /// A new chat is *New chat*, in a project or none, until Mila or the person names it.
         void startUnnamed();
 
-        /// change_project's work: the project the words name renamed, its purpose or instructions written, or placed
-        /// within another or the Workspace, each change in its journal as Mila's.
+        /// change_project's work: the project the words name renamed, its purpose written, or placed within another or the
+        /// Workspace, each change in its journal as Mila's; its instructions only suggested.
         std::string changeProjectByMila( const std::string& arguments );
+
+        /// change_project's instructions, kept as a suggestion that waits for the person; what the model is told of it.
+        std::string suggestInstructions( const nlohmann::json& project, const std::string& instructions );
+
+        /**
+         * @brief Take away the project's waiting suggestion, and set @p state on the call that made it, where its chat is stored.
+         *
+         * @return The suggestion, or null when none waited.
+         * @throws std::runtime_error when it cannot be removed or its chat cannot be stored.
+         */
+        nlohmann::json settleSuggestion( const std::string& project_id, std::string_view state );
+
+        /// `instructions.decide`: the person uses or declines the instructions waiting on a project.
+        void decideInstructions( const nlohmann::json& request );
+
+        /// Instructions stored before Mila's waited, and that the journal does not show to be the person's, wait for them now.
+        /// Nothing is left to do once done, since only the person's answer writes instructions.
+        void sortEarlierInstructions();
 
         /// rename_chat's work: a chat the words name, or this one, given a new name.
         std::string renameChatByMila( const std::string& arguments );
@@ -543,18 +571,18 @@ namespace Mila::Assistant
         // ---- What Mila understands (AssistantInterface.md 4.5, 5.6 and phase 7) -------------
 
         /**
-         * @brief note_understanding's work: the note written into the chat's project, current or, from a chat that has
-         *        read from outside, waiting for the person; and what the model is told.
+         * @brief note_understanding's work: the note written into the chat's project, clean or, from a chat that has read from
+         *        outside, marked; and what the model is told.
          *
          * It rests on this chat and on whatever the notes this chat was given rested on.
          */
         std::string noteUnderstanding( const std::string& arguments );
 
         /**
-         * @brief read_project_notes' work: the project's current note as data, from outside when it was drawn from a chat
-         *        that had read from outside, so a chat given it is exposed by the gate as any call's result exposes it.
+         * @brief read_project_notes' work, and read_marked_notes' when @p marked: one of the project's notes as data. The clean
+         *        one exposes nothing; the marked one is from outside, so the gate exposes the chat before the model reads it.
          */
-        Mila::Agents::ToolResult readProjectNotes();
+        Mila::Agents::ToolResult readProjectNotes( bool marked );
 
         /**
          * @brief A data tool's work for the model, over the records of this chat's project (AssistantProjectApps.md 5):
@@ -582,11 +610,8 @@ namespace Mila::Assistant
         /// Whether the turn's last call of the model's own work, past the plan's, failed.
         bool lastWorkFailed() const;
 
-        /// `note.decide`: the person accepts or declines the note waiting on a project.
-        void decideNote( const nlohmann::json& request );
-
-        /// `project.update` with `understanding`: the person's edit of the current note, or null to clear it.
-        void changeUnderstanding( const std::string& project_id, const nlohmann::json& value );
+        /// `project.update` with `understanding`: the person's edit of the note @p note_id, clean or marked, or null to clear it.
+        void changeUnderstanding( const std::string& project_id, const std::string& note_id, const nlohmann::json& value );
 
         // ---- The project's plan (AssistantMasterSession.md 4.4) -----------------------------
 
@@ -624,7 +649,7 @@ namespace Mila::Assistant
         /// A deleted chat takes every project's note that rests on it (AssistantInterface.md 8, *Deleting*).
         void clearNotesFrom( const std::string& conversation_id );
 
-        /// The system prompt for the tools offered, with the open chat's project instructions at its end.
+        /// The system prompt for the tools offered; it says nothing of the project in focus, which the app tells (appSays).
         std::string systemPrompt( const std::set<std::string, std::less<>>& offered ) const;
 
         /// The stored project, or nothing for an empty id or one that names none.
@@ -867,6 +892,9 @@ namespace Mila::Assistant
         void addAboutPerson( const nlohmann::json& request );
 
         void forgetAboutPerson( const nlohmann::json& request );
+
+        /// The person removes an entry; one of Mila's goes in the journal without its words. @return False when there is none.
+        bool forgetRemembered( const std::string& id );
 
         /// person.keep: an entry that waited is kept, and every later chat is told it (AssistantPersonRecord.md 3.1).
         void keepAboutPerson( const nlohmann::json& request );
@@ -1263,6 +1291,11 @@ namespace Mila::Assistant
         std::string day_said_;
         std::string place_said_;
 
+        // The last entry of each project's journal the model has been told of, by the project's id, and the Workspace's under
+        // an empty one: a project with none is one this conversation has not been in. And as it was before the message under way.
+        std::map<std::string, std::string> actions_told_;
+        std::map<std::string, std::string> actions_told_before_;
+
         // What Mila wrote of each project session of this chat at its end, by project id: `summary` and whether the chat
         // had read from outside, `exposed` (AssistantMasterSession.md 4.3). The rest of a session is read from its calls.
         nlohmann::json conversation_project_sessions_ = nlohmann::json::object();
@@ -1344,7 +1377,11 @@ namespace Mila::Assistant
 
         // The Project Explorer's listing and watching, answered on the reading thread (AssistantProjects.md 4.4); it
         // stops watching before anything it writes to goes.
-        ProjectExplorer explorer_{ [this]( std::string_view type, nlohmann::ordered_json fields ) { send( type, std::move( fields ) ); } };
+        ProjectExplorer explorer_{ [this]( std::string_view type, nlohmann::ordered_json fields ) { send( type, std::move( fields ) ); },
+            [this]( const std::string& project, bool made, const std::string& name )
+            {
+                queue_.push( { { "type", kFileChanged }, { "project", project }, { "made", made }, { "name", name } } );
+            } };
 
         // The programs with a window running beside Mila, from a chat or the Programs list (AssistantWindowPrograms.md 5):
         // said to the window, which hides Mila from screen capture while any runs, and ended with Mila. Before the

@@ -13,6 +13,7 @@ import Assistant.CommandTool;
 import Assistant.DataTools;
 import Assistant.ProgramTool;
 import Assistant.UnaskedRule;
+import Assistant.SuggestedInstructions;
 import Assistant.WorkspaceTools;
 
 namespace Mila::Assistant
@@ -107,7 +108,13 @@ namespace Mila::Assistant
             return UnaskedRule::WorkspaceChange;
         }
 
-        if ( call.name == WorkspaceTools::kNoteUnderstandingName || call.name == WorkspaceTools::kReadProjectNotesName )
+        if ( call.name == WorkspaceTools::kChangeProjectName && onlySuggestsInstructions( call.arguments ) )
+        {
+            return UnaskedRule::SuggestedInstructions;
+        }
+
+        if ( call.name == WorkspaceTools::kNoteUnderstandingName || call.name == WorkspaceTools::kReadProjectNotesName
+            || call.name == WorkspaceTools::kReadMarkedNotesName )
         {
             return UnaskedRule::ProjectNote;
         }

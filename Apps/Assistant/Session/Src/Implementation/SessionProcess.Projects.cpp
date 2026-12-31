@@ -269,13 +269,16 @@ namespace Mila::Assistant
         }
         else if ( request.contains( "instructions" ) )
         {
+            // The person's own words take the place of what Mila suggested, waiting or in force.
+            settleSuggestion( id, "replaced" );
             ( *project )[ "instructions" ] = request[ "instructions" ].is_string() ? request[ "instructions" ].get<std::string>() : std::string{};
+            project->erase( "instructions_from" );
             events.push_back( { { "kind", "project.instructions" }, { "name", project->value( "name", std::string{} ) } } );
         }
         else if ( request.contains( "understanding" ) )
         {
             // The note is its own file and its own events; the project's record is not changed by it.
-            changeUnderstanding( id, request[ "understanding" ] );
+            changeUnderstanding( id, request.value( "note", std::string{} ), request[ "understanding" ] );
             sendProjects();
             sendActivity( {} );
 
@@ -311,20 +314,6 @@ namespace Mila::Assistant
         {
             event[ "project" ] = id;
             recordEvent( std::move( event ) );
-        }
-
-        // The open chat reads the project's name, purpose and instructions as they now stand from its next response; its
-        // tools and what the person allowed for it stay.
-        if ( conversation_project_ == id && ( request.contains( "instructions" ) || request.contains( "name" ) || request.contains( "purpose" ) ) )
-        {
-            std::set<std::string, std::less<>> offered;
-
-            for ( const Mila::Agents::Tool& tool : session().tools() )
-            {
-                offered.insert( tool.name );
-            }
-
-            session().withSystemPrompt( systemPrompt( offered ) );
         }
 
         // The open chat holds the project's root as it now stands: at its new access, or in its new place. Requests

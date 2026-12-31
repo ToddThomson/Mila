@@ -74,6 +74,9 @@ namespace Mila::Tests::Apps::Assistant
                         std::lock_guard<std::mutex> lock( mutex_ );
                         sent_.push_back( { std::string( type ), nlohmann::json::parse( fields.dump() ) } );
                         arrived_.notify_all();
+                    }, [this]( const std::string& project, bool made, const std::string& name )
+                    {
+                        changed_.push_back( std::format( "{} {} {}", project, made ? "made" : "renamed", name ) );
                     } );
                 explorer_->setRoots( { { "p", { root_, writable } } } );
 
@@ -115,6 +118,9 @@ namespace Mila::Tests::Apps::Assistant
 
             std::filesystem::path root_;
             std::unique_ptr<ProjectExplorer> explorer_;
+
+            // What the person changed, as the session is told of it.
+            std::vector<std::string> changed_;
             std::mutex mutex_;
             std::condition_variable arrived_;
             std::vector<std::pair<std::string, nlohmann::json>> sent_;
@@ -307,6 +313,7 @@ namespace Mila::Tests::Apps::Assistant
         shown.handle( { { "type", "project.file_action" }, { "project", "p" }, { "action", "rename" }, { "path", "final.txt" }, { "name", "../x" } } );
         EXPECT_FALSE( last( "project.file_done" )[ "problem" ].is_null() );
         EXPECT_TRUE( std::filesystem::exists( root_ / "final.txt" ) );
+        EXPECT_EQ( changed_, ( std::vector<std::string>{ "p made notes", "p renamed final.txt" } ) ) << "the session was told of what was not done";
     }
 
     TEST_F( ProjectExplorerTest, ARootHeldToReadIsNotChanged )

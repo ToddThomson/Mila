@@ -39,6 +39,7 @@ import Assistant.SettingsFile;
 import Assistant.SetupSteps;
 import Assistant.StoredContent;
 import Assistant.StoreFile;
+import Assistant.SuggestedInstructions;
 import Assistant.TaskPlan;
 import Assistant.Understanding;
 import Assistant.WebSearch;
@@ -129,6 +130,31 @@ namespace Mila::Assistant
         catch ( const std::exception& failure )
         {
             settings_problems_.push_back( std::format( "What Mila knows about you could not be checked: {}", failure.what() ) );
+        }
+
+        // The notes kept before a project had two are sorted once (AssistantWhatTheModelIsTold.md 5.1).
+        for ( const nlohmann::json& project : projects_.list() )
+        {
+            const std::string id = project.value( "id", std::string{} );
+            nlohmann::json understanding = projects_.understanding( id );
+
+            if ( !sortEarlierNotes( understanding, [this]( const std::string& chat )
+                {
+                    return !chat.empty() && isFromThePersonAlone( nlohmann::json::object(), store_.load( chat ) );
+                } ) )
+            {
+                continue;
+            }
+
+            try
+            {
+                projects_.saveUnderstanding( id, understanding );
+            }
+            catch ( const std::exception& failure )
+            {
+                settings_problems_.push_back( std::format( "What Mila noted of the project {} could not be checked: {}",
+                    project.value( "name", std::string{} ), failure.what() ) );
+            }
         }
 
         // While the person has given none, their own Git configuration's (MilaAssistant.md 3.7).
@@ -236,7 +262,12 @@ namespace Mila::Assistant
 
         registerTool( std::string( WorkspaceTools::kReadProjectNotesName ), {}, [this]( const std::string&, const Mila::Agents::ToolGrant&, std::stop_token )
             {
-                return readProjectNotes();
+                return readProjectNotes( false );
+            }, Mila::Agents::ResultOrigin::Outside );
+
+        registerTool( std::string( WorkspaceTools::kReadMarkedNotesName ), {}, [this]( const std::string&, const Mila::Agents::ToolGrant&, std::stop_token )
+            {
+                return readProjectNotes( true );
             }, Mila::Agents::ResultOrigin::Outside );
 
         registerTool( std::string( WorkspaceTools::kWhereAndWhenName ), {}, [this]( const std::string&, const Mila::Agents::ToolGrant&, std::stop_token )
@@ -329,6 +360,7 @@ namespace Mila::Assistant
         }
 
         alignJournals();
+        sortEarlierInstructions();
         useChat( {} );
 
         const std::string current_version = Mila::getAPIVersion().toString();
@@ -697,9 +729,9 @@ namespace Mila::Assistant
         {
             undoProject( request );
         }
-        else if ( type == "note.decide" )
+        else if ( type == "instructions.decide" )
         {
-            decideNote( request );
+            decideInstructions( request );
         }
         else if ( type == "person.add" )
         {
@@ -729,7 +761,7 @@ namespace Mila::Assistant
             {
                 if ( entry.is_string() )
                 {
-                    person_record_.remove( entry.get<std::string>() );
+                    forgetRemembered( entry.get<std::string>() );
                 }
             }
 
@@ -755,6 +787,15 @@ namespace Mila::Assistant
         else if ( type == kProgramClosed )
         {
             programClosed( request );
+        }
+        else if ( type == kFileChanged )
+        {
+            if ( const std::optional<nlohmann::json> project = projectOf( request.value( "project", std::string{} ) ) )
+            {
+                recordEvent( { { "kind", request.value( "made", false ) ? "file.made" : "file.renamed" }, { "project", project->value( "id", std::string{} ) },
+                    { "name", project->value( "name", std::string{} ) }, { "file", request.value( "name", std::string{} ) } } );
+                sendActivity( {} );
+            }
         }
         else if ( type == "models.refresh" )
         {

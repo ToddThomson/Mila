@@ -10,7 +10,7 @@ import { explorerRoot, windowRunOf, milaFilesInRoot, projectChats, pathInRoot, a
     conversationShowsExchange } from '../state.js';
 import { stateDot } from './place-parts.js';
 import { openViewMenu } from './view-menu.js';
-import { planRows, sessionDetails } from '../format.js';
+import { planRows } from '../format.js';
 
 // Ignored files are shown, dimmed, until the person hides them (walk, 2026-12-07: src/ went from the tree mid-turn
 // when Mila's .gitignore listed it, and nothing said why). Kept under a new name, so a choice made when hiding was the
@@ -104,9 +104,7 @@ export function createExplorerView( root, storage, actions )
     let gitAsked = '';
     const projectsClosed = new Set();
 
-    // The chats the person opened to their details, as root key and chat id, and the roots whose plan they opened; closed
-    // otherwise.
-    const sessionsOpen = new Set();
+    // The roots whose plan the person opened; closed otherwise.
     const plansOpen = new Set();
 
     // What the main view shows, as the explorer last saw it: when that changes, the row clicked before it is no longer
@@ -360,23 +358,6 @@ export function createExplorerView( root, storage, actions )
         rerender();
     }
 
-    function sessionKey( identifier )
-    {
-        return shownRoot.key + '|' + identifier;
-    }
-
-    function toggleSession( identifier )
-    {
-        const key = sessionKey( identifier );
-
-        if ( sessionsOpen.has( key ) )
-            sessionsOpen.delete( key );
-        else
-            sessionsOpen.add( key );
-
-        rerender();
-    }
-
     function togglePlan()
     {
         const key = shownRoot.key;
@@ -546,25 +527,9 @@ export function createExplorerView( root, storage, actions )
             return;
         }
 
-        // The arrow opens a session's details; the rest of its row opens the session.
-        if ( action === 'explorer-session-toggle' )
-        {
-            event.stopPropagation();
-            toggleSession( row.dataset.identifier );
-
-            return;
-        }
-
         if ( action === 'explorer-chat' )
         {
             actions.openConversation( row.dataset.identifier );
-
-            return;
-        }
-
-        if ( action === 'explorer-session-note' )
-        {
-            actions.focusProject( row.dataset.project );
 
             return;
         }
@@ -687,14 +652,13 @@ export function createExplorerView( root, storage, actions )
             event.preventDefault();
             row.click();
         }
-        else if ( ( event.key === 'ArrowRight' || event.key === 'ArrowLeft' ) && ( kind === 'folder' || kind === 'group' || kind === 'chat' || kind === 'plan' || kind === 'project' ) )
+        else if ( ( event.key === 'ArrowRight' || event.key === 'ArrowLeft' ) && ( kind === 'folder' || kind === 'group' || kind === 'plan' || kind === 'project' ) )
         {
             const open = kind === 'project' ? !projectsClosed.has( shownRoot.key )
                 : kind === 'group' ? !chatsClosed.has( shownRoot.key )
-                : kind === 'chat' ? sessionsOpen.has( sessionKey( row.dataset.identifier ) )
                 : kind === 'plan' ? plansOpen.has( shownRoot.key ) : openFolders( shownRoot.key ).has( row.dataset.path );
 
-            if ( open !== ( event.key === 'ArrowRight' ) && ( kind !== 'chat' || row.hasAttribute( 'aria-expanded' ) ) )
+            if ( open !== ( event.key === 'ArrowRight' ) )
             {
                 event.preventDefault();
 
@@ -702,8 +666,6 @@ export function createExplorerView( root, storage, actions )
                     toggleProject();
                 else if ( kind === 'group' )
                     toggleChats();
-                else if ( kind === 'chat' )
-                    toggleSession( row.dataset.identifier );
                 else if ( kind === 'plan' )
                     togglePlan();
                 else
@@ -1086,10 +1048,7 @@ export function createExplorerView( root, storage, actions )
         for ( const item of chats )
         {
             const line = element( 'div', 'explorer-row explorer-chat' );
-            const sessionArrow = element( 'span', 'explorer-arrow' );
             const icon = element( 'span', 'explorer-kind' );
-            const detailed = sessionDetails( item, project ).length > 0;
-            const detailsOpen = detailed && sessionsOpen.has( sessionKey( item.id ) );
 
             line.dataset.action = 'explorer-chat';
             line.dataset.kind = 'chat';
@@ -1101,17 +1060,8 @@ export function createExplorerView( root, storage, actions )
             line.setAttribute( 'role', 'treeitem' );
             line.setAttribute( 'aria-level', '3' );
 
-            // An arrow only where there is something under it.
-            if ( detailed )
-            {
-                line.setAttribute( 'aria-expanded', detailsOpen ? 'true' : 'false' );
-                sessionArrow.dataset.action = 'explorer-session-toggle';
-                sessionArrow.title = detailsOpen ? 'Hide what waits for you' : 'Show what waits for you';
-                setIcon( sessionArrow, detailsOpen ? 'chevronDown' : 'chevronRight' );
-            }
-
             setIcon( icon, 'chats' );
-            line.append( sessionArrow, element( 'span', 'explorer-status' ), icon );
+            line.append( element( 'span', 'explorer-arrow' ), element( 'span', 'explorer-status' ), icon );
 
             if ( editing !== null && editing.kind === 'chat_rename' && editing.path === line.dataset.path )
                 line.append( nameInput( editing.value, 'Name of this chat' ) );
@@ -1131,9 +1081,6 @@ export function createExplorerView( root, storage, actions )
             }
 
             out.push( line );
-
-            if ( detailsOpen )
-                sessionDetailRows( item, project, out );
         }
     }
 
@@ -1153,16 +1100,8 @@ export function createExplorerView( root, storage, actions )
             out.push( detailRow( detail, detail.depth, '\u0001', plan.conversation, project, working ) );
     }
 
-    /** What waits for the person of a chat, under its row. */
-    function sessionDetailRows( item, project, out )
-    {
-        // A chat's row is at depth 2, in the project's Chats; its details' depths count from it.
-        for ( const detail of sessionDetails( item, project ) )
-            out.push( detailRow( detail, 2 + detail.depth, '\u0001chat/' + item.id + '/', item.id, project, false ) );
-    }
-
     /**
-     * A row of the plan's or of a chat's details. A step that has begun opens its chat where it began; one not yet begun
+     * A row of the plan's details. A step that has begun opens its chat where it began; one not yet begun
      * has nowhere to open, and is not drawn as if it had.
      */
     function detailRow( detail, depth, base, identifier, project, working )
@@ -1202,11 +1141,6 @@ export function createExplorerView( root, storage, actions )
         {
             opensAs( 'explorer-step', 'step' );
             line.dataset.step = String( detail.step );
-        }
-        else if ( detail.note )
-        {
-            opensAs( 'explorer-session-note', 'note' );
-            line.dataset.project = project.id;
         }
 
         return line;
@@ -1352,10 +1286,10 @@ export function createExplorerView( root, storage, actions )
         const key = JSON.stringify( [ shown, folded, showing, site, showIgnored, editing === null ? null : [ editing.kind, editing.path ],
             selected, state.creation?.request ?? null,
             state.conversations.map( ( item ) => [ item.id, item.title, item.project, item.wrote?.length ?? 0 ] ),
-            state.projects.map( ( project ) => [ project.id, project.name, project.waiting?.id ?? null, project.within ?? null,
+            state.projects.map( ( project ) => [ project.id, project.name, project.within ?? null,
                 project.plan?.steps ?? null, project.plan?.conversation ?? null ] ),
             Object.keys( state.appFailures ?? {} ).sort(), state.conversationId, chatShown( state ), state.place, state.projectId,
-            Array.from( sessionsOpen ), heldClosed.has( shownRoot?.key ), state.session?.busy === true,
+            heldClosed.has( shownRoot?.key ), state.session?.busy === true,
             Array.from( plansOpen ), mainView, chatsClosed.has( shown?.key ), projectsClosed.has( shown?.key ),
             Array.from( opened.get( shown?.key ) ?? [] ), activeChatId( state ), state.programs, programsClosed.has( shown?.key ), state.gitStatus ] );
 

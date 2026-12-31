@@ -5,7 +5,7 @@ import { element, button, iconButton, planList } from '../dom.js';
 import { matchingProjects, projectFilters, projectSummaries, currentProject, madeInProject, projectNextAction, projectHolder, projectsWithin, projectStateHolding, appFailed,
     placesForProject, previewedProject, isBusy, activeChatId } from '../state.js';
 import { whenLabel, progressLine, folderName, activityText, dayLabel, clockLabel, appProblemLine, fixAppLabel } from '../format.js';
-import { head, section, figure, stateDot, stateWords, pulseStrip, countsLine, helpMark } from './place-parts.js';
+import { head, section, figure, stateDot, stateWords, pulseStrip, countsLine, helpMark, suggestedParts } from './place-parts.js';
 
 const filterWords = { all: 'All', waiting: 'Needs you', active: 'Active', quiet: 'Quiet' };
 const sortWords = { recent: 'Most recent', name: 'By name' };
@@ -219,6 +219,9 @@ function noteSource( state, note, now )
     const chat = state.conversations.find( ( item ) => item.id === chatId );
     const parts = [ chat === undefined ? 'From a chat no longer stored' : 'From “' + chat.title + '”', whenLabel( note.made, now ) ];
 
+    if ( note.exposed === true )
+        parts.push( 'after reading files or pages' );
+
     if ( typeof note.edited === 'string' )
         parts.push( 'edited by you' );
 
@@ -266,20 +269,18 @@ function noteEditor( note )
 }
 
 /**
- * What Mila understands of the project, as plain lines under its purpose: the note's summary, its open questions and
- * its next step, where it came from, and *Edit* and *Clear* where @p editable. No heading and nothing at all without a
+ * One of Mila's notes of the project, as plain lines under its purpose: the note's summary, its open questions and
+ * its next step, where it came from, and *Edit note* and *Clear note*. No heading and nothing at all without a
  * note (review, 2026-12-10: the heading's words were the fluff, not the note). Null when there is none.
  */
-function noteLines( state, local, project, now, editable )
+function noteLines( state, local, project, note, now )
 {
-    const note = project.understanding ?? null;
-
-    if ( note === null )
+    if ( note === null || typeof note !== 'object' )
         return null;
 
     const block = element( 'div', 'project-note' );
 
-    if ( editable && local.editing === 'understanding' )
+    if ( local.editing === 'understanding' && local.editingNote === note.id )
     {
         block.append( noteEditor( note ) );
 
@@ -298,23 +299,19 @@ function noteLines( state, local, project, now, editable )
 
     const source = element( 'div', 'row-sub project-note-source', noteSource( state, note, now ) );
 
-    if ( editable )
-    {
-        const remove = button( 'link', 'Clear', 'understanding-clear' );
+    const edit = button( 'link', 'Edit note', 'understanding-edit' );
+    const remove = button( 'link', 'Clear note', 'understanding-clear' );
 
-        remove.dataset.project = project.id;
-        source.append( ' · ', button( 'link', 'Edit', 'understanding-edit' ), ' · ', remove );
-    }
-
+    edit.dataset.note = note.id;
+    remove.dataset.note = note.id;
+    remove.dataset.project = project.id;
+    source.append( ' · ', edit, ' · ', remove );
     block.append( source );
 
     return block;
 }
 
-/**
- * What the person acts on (4.5): their instructions. A note waiting for its check is not shown: only what the person can
- * understand and act on is.
- */
+/** What the person acts on (4.5): their instructions, and beside them any Mila suggested. */
 function summaryOf( state, local, project, now )
 {
     const parts = [];
@@ -326,6 +323,14 @@ function summaryOf( state, local, project, now )
     else
         instructions.append( element( 'p', project.instructions ? 'project-instructions-text' : 'empty',
             project.instructions ? project.instructions : 'None yet.' ) );
+
+    if ( project.suggested_instructions !== null && typeof project.suggested_instructions === 'object' )
+    {
+        const suggested = element( 'div', 'project-suggestion' );
+
+        suggested.append( element( 'span', 'note-label', 'Mila suggests' ), ...suggestedParts( project ) );
+        instructions.append( suggested );
+    }
 
     parts.push( instructions );
 
@@ -490,10 +495,14 @@ export function renderProject( root, state, local, now, managedRow )
     if ( appProblem !== null )
         top.append( appProblem );
 
-    const note = noteLines( state, local, project, now, true );
+    // The clean note, and the one that rests on files or pages (AssistantWhatTheModelIsTold.md 5.1).
+    for ( const kept of [ project.understanding ?? null, project.understanding_marked ?? null ] )
+    {
+        const note = noteLines( state, local, project, kept, now );
 
-    if ( note !== null )
-        top.append( note );
+        if ( note !== null )
+            top.append( note );
+    }
 
     root.append( top );
 

@@ -197,6 +197,18 @@ namespace Mila::Tests::Apps::Assistant
     {
         EXPECT_EQ( unaskedRule( exposed( call( WorkspaceTools::kNoteUnderstandingName ) ) ), UnaskedRule::ProjectNote );
         EXPECT_EQ( unaskedRule( exposed( call( WorkspaceTools::kReadProjectNotesName ) ) ), UnaskedRule::ProjectNote );
+        EXPECT_EQ( unaskedRule( exposed( call( WorkspaceTools::kReadMarkedNotesName ) ) ), UnaskedRule::ProjectNote );
+    }
+
+    // They only wait for the person, so nothing is asked twice; with any other change the call is asked as one is.
+    TEST( CallSituationTest, InstructionsAloneAreSuggestedUnasked )
+    {
+        const auto change = []( std::string_view arguments ) { return exposed( call( WorkspaceTools::kChangeProjectName, {}, arguments ) ); };
+
+        EXPECT_EQ( unaskedRule( change( R"({"project":"Garden","instructions":"Use centimetres."})" ) ), UnaskedRule::SuggestedInstructions );
+        EXPECT_EQ( unaskedRule( change( R"({"project":"Garden","instructions":"Use centimetres.","name":"Allotment"})" ) ), kAsked );
+        EXPECT_EQ( unaskedRule( change( R"({"project":"Garden","purpose":"Growing."})" ) ), kAsked );
+        EXPECT_EQ( unaskedRule( change( "not json" ) ), kAsked );
     }
 
     TEST( CallSituationTest, APlaceIsAskedOnlyWhenThePersonHasSeveralToChooseFrom )

@@ -67,6 +67,44 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_EQ( found.origin, ResultOrigin::Application ) << "the person's own words exposed the chat";
     }
 
+    // AssistantWhatTheModelIsTold.md 6: given to no other conversation until the person agrees.
+    TEST( RecordSearchTest, AnExchangeThatSuggestedInstructionsIsFoundOnlyOnceThePersonAgreed )
+    {
+        const auto chat = []( nlohmann::json call )
+            {
+                nlohmann::json reply = message( "assistant", "I suggested that lengths are given in centimetres." );
+                reply[ "tool_calls" ] = nlohmann::json::array( { std::move( call ) } );
+
+                return std::vector<nlohmann::json>{ conversation( "chat-1", "Shed", "2026-12-01T10:00:00.000Z",
+                    nlohmann::json::array( { message( "user", "Always give lengths in centimetres here." ), reply,
+                        message( "user", "How long is the ladder?" ), message( "assistant", "The ladder is 240 centimetres." ) } ) ) };
+            };
+
+        const nlohmann::json call = { { "name", "change_project" }, { "arguments", R"({"project":"Shed","instructions":"Give every length in centimetres."})" } };
+
+        for ( const char* state : { "waiting", "declined", "replaced", "" } )
+        {
+            nlohmann::json made = call;
+
+            // The empty state is a call stored before suggestions waited, which says nothing of the person's agreement.
+            if ( *state != '\0' )
+            {
+                made[ "offer" ] = { { "kind", "instructions" }, { "id", "suggestion-1" }, { "state", state } };
+            }
+
+            const std::string found = findRecords( "centimetres", chat( made ), projects(), "" ).content.text();
+            EXPECT_EQ( found.find( "lengths" ), std::string::npos ) << state << ": " << found;
+            EXPECT_NE( found.find( "1 exchange" ), std::string::npos ) << "the chat's other exchange was left out: " << found;
+        }
+
+        nlohmann::json agreed = call;
+        agreed[ "offer" ] = { { "kind", "instructions" }, { "id", "suggestion-1" }, { "state", "used" } };
+        EXPECT_NE( findRecords( "centimetres", chat( agreed ), projects(), "" ).content.text().find( "2 exchanges" ), std::string::npos );
+
+        const nlohmann::json renamed = { { "name", "change_project" }, { "arguments", R"({"project":"Shed","name":"Store"})" } };
+        EXPECT_NE( findRecords( "centimetres", chat( renamed ), projects(), "" ).content.text().find( "2 exchanges" ), std::string::npos );
+    }
+
     TEST( RecordSearchTest, EveryWordMustBeInTheMessageCaseFoldedAndCommonWordsNarrowNothing )
     {
         EXPECT_NE( findRecords( "the INVOICE from june", store(), projects(), "" ).content.text().find( "Mila replied" ), std::string::npos );

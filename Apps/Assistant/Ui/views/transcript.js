@@ -5,8 +5,9 @@
 import { attachmentName, element, button, iconButton, setIcon, clear, stepMark, planList } from '../dom.js';
 import { appendPiece } from './message-text.js';
 import { renderMarkdown } from '../markdown.js';
-import { summarizeTurn, isBusy, emptyScreen, setupPane, planRunSections, isPlanCall, chatWindowRunOf } from '../state.js';
+import { summarizeTurn, isBusy, emptyScreen, setupPane, planRunSections, isPlanCall, isSuggestion, chatWindowRunOf } from '../state.js';
 import { resultView } from './call-results.js';
+import { suggestedParts } from './place-parts.js';
 import { thoughtLabel, statsLine, finishNotice, readableArguments, namedLine, formatBytes, modelTitle, approvalWords, folderName, planProgress,
     gatheredLine, compactionLine, compactionDetail, failureLine } from '../format.js';
 
@@ -86,6 +87,10 @@ export function createTranscriptView( scroller, container, actions )
 
         if ( action === 'choose-folder' )
             actions.chooseFolder( target.dataset.turn, target.dataset.call );
+
+        if ( action === 'instructions-use' || action === 'instructions-decline' )
+            actions.send( { type: 'instructions.decide', project: target.dataset.project, id: target.dataset.suggestion,
+                decision: action === 'instructions-use' ? 'use' : 'decline' } );
 
         if ( action === 'offer-focus-project' )
             actions.focusProject( target.dataset.project );
@@ -523,7 +528,7 @@ function updateAssistant( record, entry, surface, plan, busy )
     // A plan's run, one section a step (MilaAssistant.md 3.1): the step under way open while the reply runs, the others
     // folded, each opened or folded by the person from its line.
     const items = planRunSections( entry.id, entry.blocks, plan );
-    const lastItem = items.length > 0 ? items[ items.length - 1 ] : null;
+    const lastItem = items.findLast( ( item ) => item.kind !== 'block' || !isSuggestion( item.block ) ) ?? null;
 
     // A reply that ended with no words asked nothing, so a step it left in progress stopped there: drawn as failed,
     // never as the step under way, whatever a plan stored before the session closed such steps holds
@@ -974,7 +979,7 @@ function toolStatus( block )
     if ( block.isError )
         return 'Failed';
 
-    return waitsForPerson( block ) ? 'Waiting for you' : '';
+    return waitsForPerson( block ) || ( isSuggestion( block ) && block.offer.state === 'waiting' ) ? 'Waiting for you' : '';
 }
 
 /** Whether what a call would remember of the person waits for them, as the session's answer to it says. */
@@ -1028,6 +1033,9 @@ function callLine( block )
             // Arguments still being written, or not JSON: the summary stands.
         }
     }
+
+    if ( isSuggestion( block ) )
+        return 'Suggesting instructions for ' + block.offer.name;
 
     return block.summary;
 }
@@ -1162,6 +1170,21 @@ function moveLine( offer )
     }
 }
 
+/** The instructions a change_project call suggests, from its arguments: the record kept on it holds none of their words. */
+function suggestedWords( block )
+{
+    try
+    {
+        const words = JSON.parse( block.arguments )?.instructions;
+
+        return typeof words === 'string' ? words.trim() : '';
+    }
+    catch
+    {
+        return '';
+    }
+}
+
 /**
  * What Mila did by this call (5.4, 6), as the session keeps it: the project it made and the chats it gathered, or the
  * project it moved this chat into, and whether that was undone. A chat stored before 2026-11-28 may hold an offer never
@@ -1185,6 +1208,18 @@ function updateOffer( built, block )
     if ( offer.kind === 'move' )
     {
         built.offer.append( element( 'p', 'offer-text', moveLine( offer ) ) );
+
+        return;
+    }
+
+    // Instructions Mila suggested, which are in force only once the person uses them.
+    if ( offer.kind === 'instructions' )
+    {
+        if ( offer.state === 'waiting' )
+            built.offer.append( ...suggestedParts( { id: offer.project, suggested_instructions: { id: offer.id, instructions: suggestedWords( block ) } } ) );
+        else
+            built.offer.append( element( 'div', 'offer-state', offer.state === 'used' ? 'You use these instructions for ' + offer.name
+                : offer.state === 'declined' ? 'Declined' : 'Not used' ) );
 
         return;
     }

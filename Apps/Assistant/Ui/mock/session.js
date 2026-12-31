@@ -151,7 +151,7 @@ export function createMockSession( options )
 
     // A scenario of what Mila understands (phase 7) gives some projects their notes.
     if ( typeof scenario.seedNotes === 'function' )
-        scenario.seedNotes( projects, startTime );
+        scenario.seedNotes( projects, startTime, seeds );
 
     // A scenario of what Mila made (phase 8) gives the seeded chats' writes their records, and the files their text.
     const files = scenario.made === true ? seedMade( seeds, startTime ) : {};
@@ -387,7 +387,8 @@ export function createMockSession( options )
             const { changed, ...shown } = project;
 
             return { ...shown, root: project.root === null ? null : { ...project.root }, undo: undoable( project ),
-                understanding: project.understanding ?? null, waiting: project.waiting ?? null, plan: project.plan ?? null };
+                understanding: project.understanding ?? null, understanding_marked: project.understanding_marked ?? null,
+                suggested_instructions: project.suggested_instructions ?? null, plan: project.plan ?? null };
         } );
 
         items.sort( ( left, right ) => ( left.updated < right.updated ? 1 : -1 ) );
@@ -792,7 +793,7 @@ export function createMockSession( options )
         scheduleNextStep();
     }
 
-    /** As the session's: a note from a chat that read from outside waits for the person; any other is current (5.6). */
+    /** As the session's: a note from a chat that read from outside is kept beside the clean one, which it never replaces. */
     function noteInProject( note )
     {
         const project = session.project === null ? undefined : projects.get( session.project );
@@ -803,58 +804,77 @@ export function createMockSession( options )
         const made = { ...note, made: new Date( options.now() ).toISOString() };
 
         if ( made.exposed === true )
-            project.waiting = made;
+            project.understanding_marked = made;
         else
             project.understanding = made;
 
-        recordEvent( { kind: made.exposed === true ? 'understanding.waiting' : 'understanding.noted', who: 'mila', project: project.id,
+        recordEvent( { kind: made.exposed === true ? 'understanding.marked' : 'understanding.noted', who: 'mila', project: project.id,
             conversation: session.conversationId, name: project.name } );
         emitProjects();
         emitActivity();
     }
 
-    /** `note.decide`: the note waiting on a project, accepted keeping its mark, or declined. */
-    function decideNote( request )
+    /** `instructions.decide`: the instructions Mila suggested for a project, used or declined. */
+    function decideInstructions( request )
     {
         const project = projects.get( request.project );
+        const suggested = project?.suggested_instructions ?? null;
 
-        if ( project === undefined || project.waiting === undefined || project.waiting === null || project.waiting.id !== request.id )
+        if ( suggested === null || suggested.id !== request.id )
         {
-            emitError( 'That note is no longer waiting.', null );
+            emitError( 'Those instructions are no longer waiting.', null );
             emitProjects();
 
             return;
         }
 
-        const accept = request.decision === 'accept';
+        const use = request.decision === 'use';
 
-        if ( accept )
-            project.understanding = { ...project.waiting, accepted: new Date( options.now() ).toISOString() };
+        if ( use )
+        {
+            project.instructions = suggested.instructions;
+            project.instructions_from = 'mila';
+        }
 
-        project.waiting = null;
-        recordEvent( { kind: accept ? 'understanding.accepted' : 'understanding.declined', project: project.id, name: project.name } );
+        project.suggested_instructions = null;
+
+        // What became of it is kept on the call that made it, where the chat draws it.
+        for ( const conversation of conversations.values() )
+        {
+            for ( const call of ( conversation.messages ?? [] ).flatMap( ( message ) => message.tool_calls ?? [] ) )
+            {
+                if ( call.offer?.kind === 'instructions' && call.offer.id === suggested.id )
+                    call.offer = { ...call.offer, state: use ? 'used' : 'declined' };
+            }
+        }
+
+        recordEvent( { kind: use ? 'project.instructions' : 'instructions.declined', project: project.id, name: project.name, ...( use ? { suggested: true } : {} ) } );
         emitProjects();
+        emitConversations();
         emitActivity();
     }
 
-    /** `project.update` with `understanding`: the person's edit, keeping the mark and what it rests on, or null to clear it. */
-    function changeUnderstanding( project, value )
+    /** `project.update` with `understanding`: the person's edit of the note named, keeping its mark and what it rests on, or null to clear it. */
+    function changeUnderstanding( project, noteId, value )
     {
-        const current = project.understanding ?? null;
+        const where = [ 'understanding', 'understanding_marked' ].find( ( kept ) => project[ kept ] && project[ kept ].id === noteId );
+
+        if ( where === undefined )
+        {
+            emitError( 'Mila has written that note again since. Look at it as it is now.', null );
+
+            return;
+        }
+
+        const current = project[ where ];
 
         if ( value === null )
         {
-            if ( current === null )
-                return;
-
-            project.understanding = null;
+            project[ where ] = null;
             recordEvent( { kind: 'understanding.cleared', project: project.id, name: project.name } );
         }
         else
         {
-            if ( current === null )
-                return;
-
             const summary = typeof value.summary === 'string' ? value.summary.trim() : current.summary;
 
             if ( summary.length === 0 )
@@ -865,7 +885,7 @@ export function createMockSession( options )
             }
 
             // As the session's: an edited note has an id of its own, so a chat that read it before must read it again.
-            project.understanding = {
+            project[ where ] = {
                 ...current,
                 id: 'note-edited-' + options.now(),
                 summary,
@@ -886,7 +906,7 @@ export function createMockSession( options )
     {
         for ( const project of projects.values() )
         {
-            for ( const where of [ 'understanding', 'waiting' ] )
+            for ( const where of [ 'understanding', 'understanding_marked' ] )
             {
                 const note = project[ where ] ?? null;
 
@@ -1593,12 +1613,14 @@ export function createMockSession( options )
         else if ( Object.hasOwn( request, 'instructions' ) )
         {
             project.instructions = typeof request.instructions === 'string' ? request.instructions : '';
+            project.suggested_instructions = null;
+            delete project.instructions_from;
             recordEvent( { kind: 'project.instructions', project: project.id, name: project.name } );
         }
         else if ( Object.hasOwn( request, 'understanding' ) )
         {
             // The note is its own file and its own events, as the session keeps it; the project's record is unchanged.
-            changeUnderstanding( project, request.understanding );
+            changeUnderstanding( project, request.note, request.understanding );
 
             return;
         }
@@ -2181,8 +2203,8 @@ export function createMockSession( options )
             case 'project.undo':
                 return undoProject( request );
 
-            case 'note.decide':
-                return decideNote( request );
+            case 'instructions.decide':
+                return decideInstructions( request );
 
             // What Mila knows of the person, from Settings (AssistantPersonRecord.md 5).
             case 'person.add':

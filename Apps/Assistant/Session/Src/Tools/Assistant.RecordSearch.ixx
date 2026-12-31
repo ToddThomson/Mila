@@ -32,7 +32,7 @@ namespace Mila::Assistant
      * Each match says its chat by title, its project, when the chat last changed, and the passage of each message
      * around the first word it holds, or its start where it holds none, so an answer found by its question is read. A
      * result holding a match from a chat that has read from outside is from outside, so it exposes the chat that reads
-     * it; one holding only the person's and Mila's words in chats that have not is the program's own. With no match it
+     * it. An exchange in which Mila suggested instructions the person has not agreed to is not found. One holding only the person's and Mila's words in chats that have not is the program's own. With no match it
      * says so, and is the program's own.
      *
      * @param conversations Every stored chat, whole.

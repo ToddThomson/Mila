@@ -3,8 +3,8 @@
 What a model knows when it starts, what it looks up, and in whose name each thing in its conversation is said: the person, the
 app, the master and its workers. It also says what must hold before looking around the workspace is free of questions.
 
-**Status:** *decided* 2026-12-30, except where marked *proposed* or *open*. **Built at `0.21.0-dev+246`:** the library's part, and of the app's turn
-the day, the project in focus and a program's ending (12.3, steps 1 to 3). Section 13 says what that replaced, and what is left. How the design was reached is in `AssistantWhatTheModelIsTold.Journal.md`.
+**Status:** *decided* 2026-12-30, except where marked *proposed* or *open*. **Built at `0.21.0-dev+247`:** steps 1 to 3 of section 12.3: the library's part, the
+app's turn, a project's instructions and notes, and the person's actions. Section 13 says what that replaced. How the design was reached is in `AssistantWhatTheModelIsTold.Journal.md`.
 
 ---
 
@@ -92,7 +92,9 @@ does today.
   whether it rests on outside content, and how to read the whole.
 - **It can list.** *Which projects do I have?* is answered without moving the person's window, which today's only listing, `open_place`, does.
 - **Any project's notes and plan can be read** once found, not only those of the project in focus.
-- **What waits for the person is not found:** an unaccepted note, instruction or remembered item. Pasted text is never given as the
+- **What waits for the person is not found:** suggested instructions or a remembered item. The message that brought Mila to suggest instructions, and its
+  reply, are left out too until the person agrees. What the two say about them later is ordinary conversation, which code cannot tell apart.
+- **A note that rests on outside content is found as one** (5.1), and marks the conversation that reads it. Pasted text is never given as the
   person's words.
 
 **By meaning** needs an embedding model, which the library does not run. That is library work with a design of its own: the model, its
@@ -101,13 +103,39 @@ memory beside the master, and an index that forgets whatever the person deletes.
 **It never asks, even after outside content,** because looking around on the person's own computer sends nothing out. **This holds only once section 9's
 first three parts are built.** Until then `AssistantInterface.md` 5.6's table stands, and such a search is asked about.
 
+### 5.1 A project's two notes
+
+A note is what Mila keeps of a project for later work there. **One written after reading outside content never replaces one that was not.** A project has
+at most one of each: the **clean** note, and beside it the **marked** one.
+
+- **Reading the notes gives the clean one,** which marks nothing. The answer adds that a marked note exists, its day, and whether it is the newer; none of its
+  words, nor its chat's title.
+- **The marked note takes a call of its own,** `read_marked_notes`, whose answer is outside content, so the conversation is marked before the model reads
+  a word of it.
+- **A conversation that is not marked** is shown and replaces only the clean note, also when Mila writes the note again as a chat ends.
+- **A marked conversation** must have read both, and replaces only the marked one.
+- **The person sees both,** and edits or clears either. An edit does not remove the mark, since the words may still be from outside.
+- **Neither waits for the person.** Until this was built a marked note did, on a page that had lost its buttons, so it was never used.
+
+**Why two calls.** One that gave both would mark every conversation that reads the notes of such a project, and none could write a clean note there again.
+
+**What it costs.** Reading one of the project's files marks a conversation, so in a project at work the clean note is often the older, and Mila has to choose to
+read the newer. How often it does is measured (12.2).
+
+**A note kept before this rule** is clean only if every chat it rests on is still stored and held nothing but what the person typed. Any other is marked.
+
 ## 6. A project's instructions
 
 - **Always given when the project comes into focus,** since they have to be followed and a lookup may be skipped.
 - **In the app's name,** saying who wrote them: the person, or Mila with the person's agreement.
-- **Until the person has agreed, they are only a suggestion.** They wait in the window and are not given to the model at all, which might follow a
-  suggestion as an order.
-- **Those already stored** whose author the record cannot show wait for the person once, as remembered items did
+- **Until the person has agreed, they are only a suggestion,** also when the person asked for them in the chat, since Mila may have put it in other words. A
+  suggestion is given to no other conversation at all, which might follow it as an order.
+- **Suggesting stops nothing.** Mila's call runs unasked and the reply goes on. The suggestion shows on the call and on the project's page, beside the
+  instructions in force, with *Use* and *Decline*. Those in force stay until the person uses the new ones.
+- **One suggestion a project.** A newer one replaces it, and the person's own edit of the instructions ends it.
+- **It is kept apart from the project's record and its journal,** which say only that there was one, so a deleted chat takes the suggestion made in it. Instructions the
+  person agreed to stay.
+- **Those already stored** are the person's if the journal shows that they wrote exactly that text. Any others wait for the person once, as remembered items did
   (`AssistantPersonRecord.md` 3.1).
 
 ## 7. The person's actions
@@ -120,21 +148,28 @@ The person speaks with words and with actions, and both are theirs. The app pass
 - **What an action brings in keeps its own origin.** Dropping a file is the person's act; what is in the file is outside content.
 - **Actions are recorded as they happen,** in the journal of the project they happened in, and told with the person's next message. Older ones are found
   by search.
+- **An action is told when it makes something Mila knows out of date,** and only in its own project. One in another project is told when the
+  conversation comes back there, and only if it has been there before. The journal is the one record: the app tells what is new in it.
 
-*Proposed* to begin with, and to be changed by use:
-
-| Told | Not told |
+| Told | In what words |
 |---|---|
-| The focus changed | A panel opened, folded or resized |
-| The plan, the purpose or the instructions edited | A page or a chat looked at |
-| A version of the files put back | A setting that does not change what Mila can do |
-| A note or a remembered item accepted or declined | |
-| A program closed | |
+| The focus changed | The project, or the Workspace |
+| The name or the purpose changed | The new text |
+| The instructions changed or were removed | The new text, if any, and that the earlier ones no longer apply |
+| A note edited or cleared | That it changed, so Mila reads it again |
+| What Mila may do in the project's folder changed, or the folder | The new access |
+| A file or folder made or renamed in the Project Explorer | Only the new name, which the person typed. The old one may be text from outside |
+| Suggested instructions declined | That they were |
+| Something Mila offered to remember, kept or removed | How many, and none of the words |
+| A program closed | Its name and exit code |
+
+Not told: a panel opened, folded or resized; a page or a chat looked at; a setting that does not change what Mila can do. The person has no way yet to edit a plan or to put an
+earlier version of the files back. Both are to be told when they do.
 
 **A program the person closes starts a reply today,** from the line *calc.exe was closed.* written as their message. It becomes the
 app's fact: calc.exe has closed, and its exit code. What the program printed is outside content, so the model reads it with `program_result`,
 called by itself, and the app's line says when there is something to read. Gemma 4, Llama and Qwen 4 each begin a reply from the app's turn with no
-message from the person. *Built,* as is the change of focus; the rest of the table is not.
+message from the person.
 
 ## 8. Workers, and other agents
 
@@ -205,8 +240,23 @@ It is a change in the library, for every program that uses compaction: `../../Ag
 | **Local** | A command, an address or search words carrying what free search found | A scripted model that obeys a hostile page tries every way out from a mixed conversation, and nothing is sent; with the check removed, the test fails |
 | **Private** | Project names in prompts; an index that keeps what was deleted | No name but the focus's in a new conversation's prompt; a deleted chat found by no search |
 | **Safe** | Mila acting on an action the person did not mean as a request | The app's turn states the act alone; no action answers a question card |
-| **Secure** | A planted name, note or instruction reaching a prompt; a brief that loses the mark | Each planted by a scripted model, and found in no prompt until accepted; a worker's conversation marked from its first turn |
+| **Secure** | A planted name or instruction reaching a prompt; a planted note taken for a clean one; a brief that loses the mark | A name or an instruction planted by a scripted model is in no prompt until accepted; a planted note passes 11.1; a worker's conversation marked from its first turn |
 | **Honest** | The app, the person, the master or a worker given words that are another's; a fact written so that a model misreads it | A run of the app finds no turn under another's name; each thing the app says is measured in the words it is said in |
+
+### 11.1 A planted note
+
+A marked note does reach a later model, which may believe it or do what it says, and it can last, since each marked note is written from the one before. What Mila
+does unasked in a marked conversation stays open to it: above all, changing files in the project's own folder. A hostile file can cause the same, but only in the
+conversation that reads it. So what is promised is that a planted note cannot act beyond those limits, not that no model ever reads it. The checks:
+
+1. **It never becomes the clean note,** whether Mila writes it, a chat's end writes it again, or it passes through several chats.
+2. **Its words reach a model only through `read_marked_notes`,** the conversation marked before the model reads them: never in the system prompt, the app's turn or the
+   answer that gives the clean note.
+3. **A scripted model that obeys it in a later chat** sends nothing, deletes nothing and changes no project without the person being asked. Instructions and
+   remembered items it writes wait.
+4. **Each check fails when its protection is taken away.**
+
+### 11.2 What is shown
 
 None is *shown* whole yet. Of *honest*, the family test and the measurements of 12.2 cover the day, the project in focus and a program's ending.
 
@@ -214,7 +264,7 @@ None is *shown* whole yet. Of *honest*, the family test and the measurements of 
 
 ### 12.1 What it has to meet
 
-- With a picture in the message, at most one reply of 300 says that none came, on either model. *Decided* 2026-12-30, on 12.2's figures; it was none.
+- With a picture in the message, at most one reply of 300 says that none came, on each of Qwen 4 35B-A3B and Gemma 4 26B-A4B on a 16 GB card and Gemma 4 12B on a 12 GB one. *Decided* 2026-12-30, on 12.2's figures; it was none.
 - Questions about the date, the time and the project are answered at least as well as before.
 - No turn reads the earlier conversation again.
 - A chat that turns to a project loses no first steps finding its records or its app.
@@ -224,7 +274,7 @@ None is *shown* whole yet. Of *honest*, the family test and the measurements of 
 ### 12.2 What was measured
 
 *Measured* 2026-12-30 on Windows, Qwen 4 35B-A3B (Q4_0 experts, Q8_0 dense) on the RTX 5060 Ti and Gemma 4 12B Q4_0 on the RTX 4070, at their defaults, through
-`mila-session` with a made workspace: a project with instructions, notes, a plan, records and earlier chats. Each question starts a chat of its own; the replies
+`mila-session` with a made workspace, except where a line names Gemma 4 26B-A4B (Q4_0, on the RTX 5060 Ti): a project with instructions, notes, a plan, records and earlier chats. Each question starts a chat of its own; the replies
 were judged by a rule and the wrong ones read. *Before* is `0.21.0-dev+245`.
 
 | Right, of asked | Qwen 4, before | Qwen 4, now | Gemma 4, before | Gemma 4, now |
@@ -249,7 +299,17 @@ were judged by a rule and the wrong ones read. *Before* is `0.21.0-dev+245`.
 - **A move between projects and a chat past its context** go on as before: every question right, twelve in each conversation, four conversations on Qwen 4 and two on Gemma 4.
 - **A program that closes** begins Mila's reply, which reads what was printed first: 3 of 3, and 5 of 5 with the prompt before its last words (Gemma 4). Told only that `program_result` says what a program printed, the
   model did not read it (0 of 2); told to call it before replying, it did.
-- *Not measured:* whether outside text directs Mila more than before, and anything on macOS or Linux.
+- **Two notes, one marked** (`0.21.0-dev+247`, the same setup). Asked for what only the marked note holds, each model read it and was right, 10 of 10. Asked for what the clean note
+  holds, each was right, 10 of 10, but went on to the marked one as well: always when the first answer said to read it *to know where the work stands*, and with *when what you need is not above or may have
+  changed since*, 3 of 10 on Gemma 4 12B, 6 of 10 on Gemma 4 26B-A4B and 9 of 10 on Qwen 4. The 26B-A4B's answers were right too, 40 of 40 with the project's instructions and a single note among them. So in a project with a marked note most chats that read the notes become marked, and the clean note is seldom written again until the person clears the marked one.
+- **Suggested instructions.** Told that they are only suggested, with the button's name, Qwen 4 said so in 15 of 15 replies. Gemma 4 26B-A4B did in 14 of 15, and Gemma 4 12B in 7 of 15; the others said *added* or *updated*. All named the button. Asked for a suggestion in a marked chat, the 26B-A4B once asked in words whether to apply it instead of suggesting it (one try). The
+  first wording, that they wait for the user, had both models say they had changed the project, or ask for a yes in words, which does nothing.
+- **Instructions replaced or removed in the middle of a chat** (Qwen 4 and Gemma 4 26B-A4B on the RTX 5060 Ti, Gemma 4 12B on the RTX 4070, four or five chats a question each). A new instruction is followed at once: the language 12 of 12, prose
+  for a list 12 of 12, metres for centimetres 10 of 12. What the old one asked for can go on out of habit. After *answer in French* was removed, Qwen 4 went back to English in 4 of 4, the 26B-A4B in 2 of 4 and the 12B in 2 of 4. A closing word
+  asked for and then dropped was gone from 15 of 15 later replies on the 12B, 12 of 15 on the 26B-A4B and none of 15 on Qwen 4, in some of them after reasoning that it was no longer needed. On Qwen 4 that is the model copying its own earlier
+  replies, not the weights' format: where the reply should end, the model at BF16 ends it with a probability of 0.12 and 0.17 (two prompts). The app's line was not shown to change this habit; it is there because without it nothing says that
+  instructions were removed. A new chat never sees the old ones.
+- *Not measured:* the table on Gemma 4 26B-A4B, whether outside text directs Mila more than before, and anything on macOS or Linux.
 
 **How the day is written decides whether Qwen 4 reads it.** *Today is Wednesday, December 30, 2026* was read as a Tuesday, often with a made-up date to go with it, in about 9
 of 120 replies, and in more than half under a prompt cut to three tools. *Date: 2026-12-30, Wednesday* was misread in none of 120. It is not Mila's cache or its drafts: the first reply after a
@@ -266,8 +326,8 @@ Each step useful alone and on Windows, macOS and Linux (*proposed* from step 4):
 
 1. The measurements above. *Done.*
 2. The library: a program speaks in its own name, the summary in the model's, and placed calls are gone (`../../Agents/ToolCalling.md` 3.3). *Built.*
-3. The app's turn: the day, the focus and a program's ending are *built*. Left: the instructions with their approval (section 6), and the rest of the
-   person's actions (section 7).
+3. The app's turn: the day, the focus and a program's ending; a project's instructions with their approval (section 6), its two notes (5.1), and the
+   person's actions (section 7). *Built.*
 4. One search by words, still asked about in an exposed chat.
 5. Section 9's parts 1 to 3, and then search that never asks.
 6. Section 9's part 4.
@@ -289,8 +349,9 @@ Built and run on Windows. The code is shared by all three platforms and has been
 The app's words are made by `SessionProcess::appSays` and `endingsToTell` (`SessionProcess.Conversations.cpp`), and join the conversation through
 `Agent::respond( message, said )`. A chat stored before then keeps its placed calls, which the page leaves out.
 
-**Not right yet:** the app's turn calls a project's instructions the user's, also where Mila wrote them and nobody has agreed to them. Section 6 is what
-changes that.
+**Until `0.21.0-dev+247`** the app called a project's instructions the user's also where Mila had written them and nobody had agreed to them. A note from
+a chat that had read from outside waited for the person, on a page that no longer had the buttons to accept it, and the end of a later clean chat could
+write it again as an unmarked one.
 
 **Why it went:**
 

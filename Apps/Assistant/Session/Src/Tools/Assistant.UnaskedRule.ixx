@@ -40,7 +40,10 @@ namespace Mila::Assistant
         /// A project made or changed or a chat renamed, in a chat that has read nothing from outside.
         WorkspaceChange,
 
-        /// The project's note read or rewritten; one written after reading from outside waits for the person.
+        /// Instructions suggested for a project, which wait for the person and change nothing until they agree.
+        SuggestedInstructions,
+
+        /// One of the project's notes read or rewritten; one written after reading from outside never replaces the clean one.
         ProjectNote,
 
         /// A place opened that is not one of several the person has to choose between.

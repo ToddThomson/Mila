@@ -152,7 +152,7 @@ overview of `AssistantInterface.md` 4.3 is where it starts.
 - **Asking.** The changes run unasked in a chat that has not read from outside, as `make_project` did, and are asked on
   their card every time in one that has. A deletion is asked every time, since it cannot be undone. Every change is in
   the journal as Mila's.
-- **What stays the person's:** running a program, accepting or declining a waiting note, a project's folder and its
+- **What stays the person's:** running a program, using or declining instructions Mila suggested, a project's folder and its
   access, and undoing a project Mila made, each a check on Mila or a widening of what it can reach.
 - **Not yet:** new folders and moving files, which are the file tools' (`AssistantProjects.md` 6, `Lib/Src`).
 - **Checked** with Gemma 4 12B FP4 through the built session (a scripted drive): the example, a

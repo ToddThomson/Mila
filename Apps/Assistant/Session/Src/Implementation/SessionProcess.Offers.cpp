@@ -41,6 +41,7 @@ import Assistant.Settings;
 import Assistant.SettingsFile;
 import Assistant.SetupSteps;
 import Assistant.StoreFile;
+import Assistant.SuggestedInstructions;
 import Assistant.TaskPlan;
 import Assistant.Understanding;
 import Assistant.WebSearch;
@@ -266,15 +267,6 @@ namespace Mila::Assistant
             done.push_back( "its purpose written" );
         }
 
-        // The instructions are told in the app's own name when the project comes into focus (appSays), so in a chat that has
-        // read from outside the person was asked on the call's card before this ran (the gate's every-time rule).
-        if ( parsed.is_object() && parsed.contains( "instructions" ) && parsed[ "instructions" ].is_string() )
-        {
-            ( *project )[ "instructions" ] = parsed[ "instructions" ].get<std::string>();
-            events.push_back( { { "kind", "project.instructions" }, { "name", project->value( "name", std::string{} ) } } );
-            done.push_back( "its instructions written" );
-        }
-
         if ( !events.empty() )
         {
             ( *project )[ "updated" ] = timestamp();
@@ -287,19 +279,20 @@ namespace Mila::Assistant
                 event[ "who" ] = "mila";
                 recordEvent( std::move( event ) );
             }
+        }
 
-            // The open chat reads the project as it now stands from its next response, as a change in the window does.
-            if ( conversation_project_ == id )
-            {
-                std::set<std::string, std::less<>> offered;
+        // Instructions are told to every later chat in the project as the person's own, so what Mila writes only waits for them,
+        // also when they asked for it (AssistantWhatTheModelIsTold.md 6).
+        std::string suggested;
 
-                for ( const Mila::Agents::Tool& tool : session().tools() )
-                {
-                    offered.insert( tool.name );
-                }
+        if ( parsed.is_object() && parsed.contains( "instructions" ) && parsed[ "instructions" ].is_string() )
+        {
+            suggested = suggestInstructions( *project, trimmed( parsed[ "instructions" ].get<std::string>() ) );
+        }
 
-                session().withSystemPrompt( systemPrompt( offered ) );
-            }
+        if ( done.empty() && !suggested.empty() )
+        {
+            return suggested;
         }
 
         if ( done.empty() )
@@ -315,7 +308,154 @@ namespace Mila::Assistant
             said += said.empty() ? each : "; " + each;
         }
 
-        return std::format( "Changed the project {}: {}. Say so in a sentence, then go on.", before.value( "name", std::string{} ), said );
+        return std::format( "Changed the project {}: {}.{}{} Say so in a sentence, then go on.", before.value( "name", std::string{} ), said,
+            suggested.empty() ? "" : " ", suggested );
+    }
+
+    std::string SessionProcess::suggestInstructions( const nlohmann::json& project, const std::string& instructions )
+    {
+        const std::string id = project.value( "id", std::string{} );
+        const std::string name = project.value( "name", std::string{} );
+
+        if ( instructions == trimmed( project.value( "instructions", std::string{} ) ) )
+        {
+            return std::format( "The project {} has those instructions already.", name );
+        }
+
+        const std::string suggestion = newStoreIdentifier( "suggestion" );
+
+        try
+        {
+            settleSuggestion( id, "replaced" );
+            projects_.saveSuggestion( id, { { "id", suggestion }, { "instructions", instructions }, { "made", timestamp() },
+                { "conversation", conversation_id_ }, { "exposed", !session().exposure().empty() } } );
+        }
+        catch ( const std::exception& failure )
+        {
+            return std::format( "The instructions could not be suggested: {}.", failure.what() );
+        }
+
+        keepOffer( { { "kind", kInstructionsOffer }, { "id", suggestion }, { "project", id }, { "name", name }, { "state", "waiting" } } );
+        recordEvent( { { "kind", "instructions.suggested" }, { "who", "mila" }, { "project", id }, { "name", name },
+            { "conversation", conversation_id_ } } );
+
+        // Both models said they had updated the project, and one asked for a yes in words, which would do nothing.
+        return std::format( "The project {} has not changed: these instructions are only suggested. They apply once the user presses Use "
+            "instructions, in this chat or on the project's page; saying yes in words does not do it. Tell the user that you suggest "
+            "them, not that you updated or added anything, and where to press.", name );
+    }
+
+    nlohmann::json SessionProcess::settleSuggestion( const std::string& project_id, std::string_view state )
+    {
+        const nlohmann::json suggestion = projects_.suggestion( project_id );
+
+        if ( !suggestion.is_object() )
+        {
+            return nullptr;
+        }
+
+        projects_.saveSuggestion( project_id, nullptr );
+
+        // What became of it is kept on the call that made it, in this turn, in the open chat or in a stored one, since a search
+        // leaves the exchange out until the person has agreed.
+        const std::string id = suggestion.value( "id", std::string{} );
+        const std::string made_in = suggestion.value( "conversation", std::string{} );
+
+        if ( settleSuggestionOnCalls( turn_calls_, id, state ) )
+        {
+            return suggestion;
+        }
+
+        if ( !made_in.empty() && made_in == conversation_id_ )
+        {
+            // A turn under way stores the chat when it ends.
+            if ( settleSuggestionInMessages( conversation_messages_, id, state ) && work_ != Work::Turn )
+            {
+                saveConversation();
+            }
+
+            return suggestion;
+        }
+
+        if ( std::optional<nlohmann::json> stored = made_in.empty() ? std::nullopt : store_.load( made_in );
+            stored.has_value() && stored->contains( "messages" ) && settleSuggestionInMessages( ( *stored )[ "messages" ], id, state ) )
+        {
+            store_.save( *stored );
+        }
+
+        return suggestion;
+    }
+
+    void SessionProcess::decideInstructions( const nlohmann::json& request )
+    {
+        const std::string id = request.value( "project", std::string{} );
+        std::optional<nlohmann::json> project = projectOf( id );
+        const nlohmann::json waiting = projects_.suggestion( id );
+
+        // Only the one the person was shown: Mila may have suggested another since.
+        if ( !project.has_value() || !waiting.is_object() || waiting.value( "id", std::string{} ) != request.value( "id", std::string{} ) )
+        {
+            sendError( "Those instructions are no longer waiting.", nullptr );
+            sendProjects();
+
+            return;
+        }
+
+        const bool use = request.value( "decision", std::string{} ) == "use";
+        const std::string name = project->value( "name", std::string{} );
+
+        if ( use )
+        {
+            const nlohmann::json before = *project;
+            ( *project )[ "instructions" ] = waiting.value( "instructions", std::string{} );
+            ( *project )[ "instructions_from" ] = "mila";
+            ( *project )[ "updated" ] = timestamp();
+            projects_.save( *project );
+
+            nlohmann::json event = { { "kind", "project.instructions" }, { "project", id }, { "name", name }, { "suggested", true } };
+            event.update( recordChanges( before, *project ) );
+            recordEvent( std::move( event ) );
+        }
+        else
+        {
+            recordEvent( { { "kind", "instructions.declined" }, { "project", id }, { "name", name } } );
+        }
+
+        settleSuggestion( id, use ? "used" : "declined" );
+        sendWorkspace();
+    }
+
+    void SessionProcess::sortEarlierInstructions()
+    {
+        for ( nlohmann::json project : projects_.list() )
+        {
+            const std::string id = project.value( "id", std::string{} );
+            const std::string name = project.value( "name", std::string{} );
+            const std::string instructions = project.value( "instructions", std::string{} );
+
+            try
+            {
+                if ( trimmed( instructions ).empty() || instructionsAreThePersons( projects_.history( id ).read(), instructions ) )
+                {
+                    continue;
+                }
+
+                projects_.saveSuggestion( id, { { "id", newStoreIdentifier( "suggestion" ) }, { "instructions", instructions },
+                    { "made", timestamp() }, { "conversation", "" }, { "exposed", false } } );
+
+                const nlohmann::json before = project;
+                project[ "instructions" ] = "";
+                projects_.save( project );
+
+                nlohmann::json event = { { "kind", "instructions.suggested" }, { "who", "mila" }, { "project", id }, { "name", name } };
+                event.update( recordChanges( before, project ) );
+                recordEvent( std::move( event ) );
+            }
+            catch ( const std::exception& failure )
+            {
+                sendError( std::format( "The instructions of the project {} could not be checked: {}", name, failure.what() ), nullptr );
+            }
+        }
     }
 
     std::string SessionProcess::renameChatByMila( const std::string& arguments )

@@ -32,7 +32,10 @@ namespace Mila::Assistant
         /// Each project's root by the project's id: its folder, and whether it is held to read and change.
         using Roots = std::map<std::string, std::pair<std::filesystem::path, bool>, std::less<>>;
 
-        explicit ProjectExplorer( Send send );
+        /// The person made a folder, or renamed a file or folder, in the project @p project; @p name is the name they gave.
+        using Changed = std::function<void( const std::string& project, bool made, const std::string& name )>;
+
+        explicit ProjectExplorer( Send send, Changed changed = {} );
 
         ~ProjectExplorer();
 
@@ -72,6 +75,7 @@ namespace Mila::Assistant
         void programs( const Root& root );
 
         Send send_;
+        Changed changed_;
 
         mutable std::mutex mutex_;
         Roots roots_;

@@ -1,6 +1,6 @@
 // Scenario 20: what Mila understands (AssistantInterface.md 4.5, 5.6, phase 7). Scenario 16's workspace. Kyoto in November
-// has a note from its trip chat; Calculator app has one and another waiting, written in a chat that read a page, so the
-// overview lists it under Needs you until the person accepts or declines it on the project's page. A first message in a
+// has a note from its trip chat; Calculator app has one and another beside it, written in a chat that read a page, and
+// instructions Mila suggested, so the overview lists it under Needs you until the person uses or declines them. A first message in a
 // chat in Kyoto is given its note by the app's own call, and Mila notes what the turn changed at its end.
 
 import { projectsWorkspace } from './scenario-projects.js';
@@ -19,7 +19,7 @@ function note( id, chat, made, fields )
         questions: fields.questions ?? [], next: fields.next ?? '' };
 }
 
-function seedNotes( projects, now )
+function seedNotes( projects, now, chats )
 {
     const at = ( age ) => new Date( now - age ).toISOString();
     const kyoto = projects.get( 'project-mock-kyoto' );
@@ -39,7 +39,13 @@ function seedNotes( projects, now )
                 + 'operations and division by zero.',
             questions: [ 'Should percent be a postfix operator?' ],
             next: 'Add tests for nested parentheses.' } );
-        calculator.waiting = note( 'note-mock-calculator-page', 'conversation-6', at( 5 * hour ), {
+        calculator.suggested_instructions = { id: 'suggestion-mock-calculator', instructions: 'Write a test before every change to the parser.',
+            made: at( 5 * hour ), conversation: 'conversation-6', exposed: false };
+        chats.find( ( chat ) => chat.id === 'conversation-6' )?.messages.at( -1 ).tool_calls.push( { call_id: 'call-suggest', name: 'change_project',
+            summary: 'Changing the project Calculator app', arguments: JSON.stringify( { instructions: calculator.suggested_instructions.instructions } ),
+            result: 'The project Calculator app has not changed: these instructions are only suggested.', is_error: false,
+            offer: { kind: 'instructions', id: calculator.suggested_instructions.id, project: calculator.id, name: calculator.name, state: 'waiting' } } );
+        calculator.understanding_marked = note( 'note-mock-calculator-page', 'conversation-6', at( 5 * hour ), {
             exposed: true,
             summary: 'A small calculator with a parser and its tests. A page on operator precedence suggests treating unary '
                 + 'minus before exponentiation.',
@@ -102,7 +108,7 @@ function createReply( request, context )
     steps.push( { delay: 0, message: { type: 'turn.round_end', round, prefill_ms: 240, tokens_per_second: tokensPerSecond(),
         tokens: thought.length + answerSteps.length + toolCallTokens, thought_tokens: thought.length, finish: 'tool_call' } } );
     steps.push( { delay: 30, note: written, message: { type: 'turn.tool_result', call_id: noteId, is_error: false,
-        result: 'Noted for the project ' + project.name + '; new chats in it are given this note. Now write your reply, once; if you already wrote it this turn, end here.' } } );
+        result: 'Noted for the project ' + project.name + '; later chats in it can read this note. Now write your reply, once; if you already wrote it this turn, end here.' } } );
     round += 1;
     steps.push( { delay: tokenMilliseconds, message: { type: 'turn.round_end', round, prefill_ms: 30, tokens_per_second: tokensPerSecond(),
         tokens: 1, thought_tokens: 0, finish: 'stop' } } );

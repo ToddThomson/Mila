@@ -5,7 +5,7 @@
 import { element, button, iconButton, clear, appIcons } from '../dom.js';
 import { workspaceOverview, listedChats, activityDays, activityKinds, reachOverview, projectOfChat, activeChatId, rememberedFrom } from '../state.js';
 import { attentionLine, activityText, longDate, dayLabel, clockLabel, toolWord, folderName, gatheredLine, appProblemLine, fixAppLabel } from '../format.js';
-import { head, section, chatRow, figure } from './place-parts.js';
+import { head, section, chatRow, figure, suggestedParts } from './place-parts.js';
 import { renderProjects, renderProject, projectCard } from './projects.js';
 
 /** The project the pane shows: the one selected in the Workspace Explorer, or the one in focus. */
@@ -25,7 +25,7 @@ export function createPlacesView( scroller, root, actions )
 {
     const local = {
         query: '', kind: 'all', menuFor: null, renaming: null, confirming: null, forgetting: [],
-        projectQuery: '', projectFilter: 'all', projectSort: 'recent', projectMenu: false, editing: null, confirmingProject: null
+        projectQuery: '', projectFilter: 'all', projectSort: 'recent', projectMenu: false, editing: null, editingNote: null, confirmingProject: null
     };
     const search = element( 'input', 'search-input' );
     const projectSearch = element( 'input', 'search-input' );
@@ -202,7 +202,7 @@ export function createPlacesView( scroller, root, actions )
         onUnderstandingClick( action, target );
     }
 
-    /** What the project's summary does (4.5, 5.6): the person edits or clears the note, accepts or declines one waiting. */
+    /** What the project's summary does (4.5, 5.6): the person edits or clears a note, and uses or declines what Mila suggested. */
     function onUnderstandingClick( action, target )
     {
         const state = actions.getState();
@@ -212,7 +212,7 @@ export function createPlacesView( scroller, root, actions )
             changeLocal( { editing: 'instructions' } );
 
         if ( action === 'understanding-edit' )
-            changeLocal( { editing: 'understanding' } );
+            changeLocal( { editing: 'understanding', editingNote: target.dataset.note } );
 
         if ( action === 'understanding-cancel' )
             changeLocal( { editing: null } );
@@ -225,15 +225,15 @@ export function createPlacesView( scroller, root, actions )
                 fields[ field.dataset.field ] = field.dataset.field === 'questions'
                     ? field.value.split( '\n' ).map( ( line ) => line.trim() ).filter( ( line ) => line.length > 0 ) : field.value.trim();
 
-            actions.send( { type: 'project.update', id: projectId, understanding: fields } );
+            actions.send( { type: 'project.update', id: projectId, note: local.editingNote, understanding: fields } );
             changeLocal( { editing: null } );
         }
 
         if ( action === 'understanding-clear' )
-            actions.send( { type: 'project.update', id: projectId, understanding: null } );
+            actions.send( { type: 'project.update', id: projectId, note: target.dataset.note, understanding: null } );
 
-        if ( action === 'note-accept' || action === 'note-decline' )
-            actions.send( { type: 'note.decide', project: projectId, id: target.dataset.note, decision: action === 'note-accept' ? 'accept' : 'decline' } );
+        if ( action === 'instructions-use' || action === 'instructions-decline' )
+            actions.send( { type: 'instructions.decide', project: projectId, id: target.dataset.suggestion, decision: action === 'instructions-use' ? 'use' : 'decline' } );
     }
 
     /** What Mila may do in a project's folder, which every chat in it holds (AssistantProjects.md 2.1). */
@@ -397,6 +397,17 @@ export function createPlacesView( scroller, root, actions )
         return notice;
     }
 
+    /** Instructions Mila suggested for a project, which are given to no chat until the person uses them. */
+    function instructionsNotice( project )
+    {
+        const notice = element( 'div', 'notice-card waiting' );
+
+        notice.append( element( 'div', 'notice-kind', 'Needs you · ' + project.name ),
+            element( 'div', 'notice-title', 'Mila suggests instructions' ), ...suggestedParts( project ) );
+
+        return notice;
+    }
+
     /** What Mila noticed (4.3): a file it wrote changed on disk since; it opens where the file came from. */
     function changedNotice( row )
     {
@@ -484,8 +495,12 @@ export function createPlacesView( scroller, root, actions )
         if ( overview.brokenApps.some( ( broken ) => broken.id === project.id ) )
             add( 'app' );
 
+        if ( overview.instructed.some( ( suggested ) => suggested.id === project.id ) )
+            add( 'instructions' );
+
         const words = { setup: [ 'the setup', 'the setup' ], plan: [ 'a plan', 'plans' ], failed: [ 'a failed step', 'failed steps' ],
-            reply: [ 'a reply', 'replies' ], app: [ 'an app', 'apps' ] };
+            reply: [ 'a reply', 'replies' ], app: [ 'an app', 'apps' ],
+            instructions: [ 'its instructions', 'its instructions' ] };
         const parts = Array.from( counts, ( [ kind, count ] ) => count === 1 ? words[ kind ][ 0 ] : count + ' ' + words[ kind ][ 1 ] );
 
         return parts.length <= 1 ? parts.join( '' ) : parts.slice( 0, -1 ).join( ', ' ) + ' and ' + parts.at( -1 );
@@ -499,7 +514,7 @@ export function createPlacesView( scroller, root, actions )
     {
         const glance = element( 'div', 'glance' );
         const waiting = overview.waiting;
-        const anything = waiting.length + overview.brokenApps.length > 0;
+        const anything = waiting.length + overview.brokenApps.length + overview.instructed.length > 0;
         const toWaiting = anything ? { action: 'show-section', data: { section: 'needs-you' } } : { action: null, data: {} };
 
         if ( overview.projects.length === 0 )
@@ -539,8 +554,7 @@ export function createPlacesView( scroller, root, actions )
     {
         const overview = workspaceOverview( state );
         const waiting = overview.waiting;
-        // Only what the person can understand and act on: a note waiting for its check is not shown.
-        const needed = waiting.length + overview.brokenApps.length;
+        const needed = waiting.length + overview.brokenApps.length + overview.instructed.length;
 
         const atGlance = section( 'At a glance', null, null );
         atGlance.append( glanceOf( overview ) );
@@ -581,6 +595,7 @@ export function createPlacesView( scroller, root, actions )
             const notices = element( 'div', 'notices' );
 
             notices.append( ...waiting.map( noticeFor ), ...overview.brokenApps.map( appNotice ),
+                ...overview.instructed.map( instructionsNotice ),
                 ...overview.suggested.map( suggestionNotice ),
                 ...overview.noticed.map( noticeFor ) );
             needs.append( notices );

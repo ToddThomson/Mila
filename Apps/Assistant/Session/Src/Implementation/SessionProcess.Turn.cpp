@@ -317,7 +317,7 @@ namespace Mila::Assistant
             // The agent left the conversation as it was and the model loaded, so the message stored on send is
             // taken back out -- with the conversation, when it was its first -- and the person can send it again.
             memory_holder_.idle();
-            forgetWhatWasSaid();
+            forgetWhatDidNotJoin();
             conversation_messages_.erase( conversation_messages_.size() - 1 );
 
             if ( conversation_messages_.empty() )
@@ -357,7 +357,7 @@ namespace Mila::Assistant
         // A message too long to answer never joined the conversation, and nor did what was said before it.
         if ( answered.rounds == 0 && answered.status == GenerateStatus::ContextOverflow )
         {
-            forgetWhatWasSaid();
+            forgetWhatDidNotJoin();
         } else {
             for ( const auto& [ path, line ] : endings )
             {

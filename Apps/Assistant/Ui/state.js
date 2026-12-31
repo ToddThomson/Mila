@@ -1640,6 +1640,12 @@ export function installUnderWay( state )
     return progress;
 }
 
+/** Whether a call suggested a project's instructions, which the person uses or declines. */
+export function isSuggestion( block )
+{
+    return block.kind === 'tool' && block.offer?.kind === 'instructions';
+}
+
 /**
  * A reply's blocks as the conversation draws them while a plan runs (walk, 2026-12-07: a plan's run
  * condensed into a better flow): each step of the plan one section, in
@@ -1705,6 +1711,14 @@ export function planRunSections( entryId, blocks, steps )
 
     for ( const block of blocks )
     {
+        // What waits for the person is never folded into a step.
+        if ( isSuggestion( block ) )
+        {
+            items.push( { kind: 'block', block } );
+
+            continue;
+        }
+
         const marked = marking( block );
 
         if ( proposes( block ) )
@@ -1930,18 +1944,10 @@ export function changedOnDisk( state )
     return rows;
 }
 
-/**
- * The notes waiting for the person (5.6): each written in a chat that had read from outside, and given to no new chat
- * until accepted on its project's page. They wait on the person, so their project is waiting on them.
- */
-export function waitingNotes( state )
+/** The projects with instructions Mila suggested, each waiting for the person to use or decline them. */
+export function suggestedInstructions( state )
 {
-    const rows = state.projects
-        .filter( ( project ) => project.waiting !== null && typeof project.waiting === 'object' )
-        .map( ( project ) => ( { kind: 'note', project, note: project.waiting } ) );
-    const when = ( row ) => row.note.made ?? '';
-
-    return rows.sort( ( left, right ) => ( when( left ) < when( right ) ? 1 : when( left ) > when( right ) ? -1 : 0 ) );
+    return state.projects.filter( ( project ) => project.suggested_instructions !== null && typeof project.suggested_instructions === 'object' );
 }
 
 /**
@@ -2011,7 +2017,7 @@ export function workspaceOverview( state )
         chatCount: loose.length,
         newest: loose.length > 0 ? loose[ 0 ] : null,
         waiting: needsYou( state ),
-        notes: waitingNotes( state ),
+        instructed: suggestedInstructions( state ),
         brokenApps: brokenApps( state ),
         noticed: changedOnDisk( state ),
         suggested: suggestions( state ),
@@ -2223,16 +2229,15 @@ export function projectEvents( state, projectId )
 }
 
 /**
- * A project's state (4.1), from its chats' records: waiting on the person when one of them needs them (4.3) or its app
- * could not be drawn, active while a reply is being written in one, quiet otherwise.
+ * A project's state (4.1), from its chats' records: waiting on the person when one of them needs them (4.3), its app
+ * could not be drawn or Mila suggested instructions for it, active while a reply is being written in one, quiet otherwise.
  */
 export function projectState( state, projectId )
 {
     const chats = projectChats( state, projectId );
 
-    // Only what the person can understand and act on: a note waiting for its check is Mila's to settle,
-    // so it turns no project amber.
-    const waiting = appFailed( state, projectId ) || needsYou( state ).some( ( row ) => row.item.project === projectId );
+    const waiting = appFailed( state, projectId ) || suggestedInstructions( state ).some( ( project ) => project.id === projectId )
+        || needsYou( state ).some( ( row ) => row.item.project === projectId );
 
     if ( waiting )
         return 'waiting';

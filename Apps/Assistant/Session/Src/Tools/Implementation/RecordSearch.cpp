@@ -8,6 +8,7 @@ module Assistant.RecordSearch;
 import std;
 import nlohmann.json;
 import Assistant.StoredContent;
+import Assistant.SuggestedInstructions;
 
 import Mila;
 
@@ -231,6 +232,7 @@ namespace Mila::Assistant
                 const std::string role = text( message, "role" );
                 std::string asked;
                 std::string replied;
+                bool suggests = false;
 
                 if ( role == "user" )
                 {
@@ -239,11 +241,19 @@ namespace Mila::Assistant
                     if ( index + 1 < messages->size() && text( ( *messages )[ index + 1 ], "role" ) == "assistant" )
                     {
                         replied = text( ( *messages )[ ++index ], "content" );
+                        suggests = suggestsUnagreedInstructions( ( *messages )[ index ] );
                     }
                 }
                 else if ( role == "assistant" )
                 {
                     replied = text( message, "content" );
+                    suggests = suggestsUnagreedInstructions( message );
+                }
+
+                // Instructions the person has not agreed to are given to no other chat (AssistantWhatTheModelIsTold.md 6).
+                if ( suggests )
+                {
+                    continue;
                 }
 
                 const std::string lower = folded( asked + "\n" + replied );

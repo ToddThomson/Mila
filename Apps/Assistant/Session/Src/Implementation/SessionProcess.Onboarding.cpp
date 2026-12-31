@@ -525,7 +525,7 @@ namespace Mila::Assistant
 
         try
         {
-            if ( !person_record_.remove( id ) )
+            if ( !forgetRemembered( id ) )
             {
                 sendError( "Mila keeps nothing about you under that entry.", "settings" );
 
@@ -538,6 +538,28 @@ namespace Mila::Assistant
         {
             sendError( std::format( "That could not be deleted: {}", failure.what() ), "settings" );
         }
+    }
+
+    bool SessionProcess::forgetRemembered( const std::string& id )
+    {
+        const std::vector<nlohmann::json> entries = person_record_.entries();
+        const bool milas = std::ranges::any_of( entries, [&id]( const nlohmann::json& entry )
+            {
+                return entry.value( "id", std::string{} ) == id && entry.value( "by", std::string{} ) != "person";
+            } );
+
+        if ( !person_record_.remove( id ) )
+        {
+            return false;
+        }
+
+        // Without its words: they are gone, and Mila is told only that something was removed.
+        if ( milas )
+        {
+            recordEvent( { { "kind", "person.removed" } } );
+        }
+
+        return true;
     }
 
     void SessionProcess::keepAboutPerson( const nlohmann::json& request )
@@ -560,7 +582,9 @@ namespace Mila::Assistant
                 tools_changed_for_next_turn_ = true;
             }
 
+            recordEvent( { { "kind", "person.kept" } } );
             sendState();
+            sendActivity( {} );
         }
         catch ( const std::exception& failure )
         {

@@ -44,6 +44,7 @@ import Assistant.SetupSteps;
 import Assistant.StoreFile;
 import Assistant.TaskPlan;
 import Assistant.Understanding;
+import Assistant.AppLines;
 import Assistant.WebSearch;
 import Mila;
 
@@ -105,6 +106,8 @@ namespace Mila::Assistant
             { "sources_kept", true },
             { "links_opened", conversation_links_ },
             { "project_sessions", conversation_project_sessions_ },
+            // The last entry of each project's journal the model was told of, the Workspace's under an empty name.
+            { "actions_told", actions_told_ },
             { "exposure", exposureToJson( session().exposure() ) },
             { "turns", std::move( turns ) } };
 
@@ -294,11 +297,8 @@ namespace Mila::Assistant
         static constexpr int kReplyTokens = 1024;
 
         nlohmann::json understanding = projects_.understanding( project_id );
-        const nlohmann::json waiting = understanding.is_object() ? understanding.value( "waiting", nlohmann::json( nullptr ) ) : nlohmann::json( nullptr );
-        const nlohmann::json current = understanding.is_object() ? understanding.value( "current", nlohmann::json( nullptr ) ) : nlohmann::json( nullptr );
-
-        // The note the person would read next: one waiting is the newest word on the project, else the current one.
-        const nlohmann::json& given = waiting.is_object() ? waiting : current;
+        const nlohmann::json given = notesToRenewFrom( understanding, exposed, name );
+        const std::string notes = given[ "text" ].get<std::string>();
 
         std::string question = std::format( "Your work in the project \"{}\" in this conversation changed it. Write the "
             "project's note again as it stands now, for the next chat there: what the project is and where it stands, "
@@ -306,9 +306,9 @@ namespace Mila::Assistant
             "{{\"summary\": \"...\", \"questions\": [\"...\"], \"next\": \"...\"}}: the summary at most {} characters, at "
             "most {} questions, the next step one sentence. Do not call any tool.", name, kSummaryCharacters, kMostQuestions );
 
-        if ( given.is_object() )
+        if ( !notes.empty() )
         {
-            question += "\n\nThe note it has now; keep what still holds:\n\n" + notesText( given, name, std::string_view{} );
+            question += "\n\nWhat was noted of it before; keep what still holds:\n\n" + notes;
         }
 
         const auto began = std::chrono::steady_clock::now();
@@ -322,9 +322,8 @@ namespace Mila::Assistant
         const std::string object = open != std::string::npos && close != std::string::npos && close > open
             ? content.substr( open, close - open + 1 ) : std::string{};
 
-        nlohmann::json derived_from = given.is_object() ? given.value( "derived_from", nlohmann::json::array() ) : nlohmann::json::array();
         const nlohmann::json written = noteFromArguments( object, newStoreIdentifier( "note" ), conversation_id_, std::string{},
-            derived_from, exposed, model_.name(), timestamp() );
+            given[ "derived_from" ], exposed, model_.name(), timestamp() );
 
         // The note the project has stays when no new one could be had, so why is a warning, not an error.
         if ( !asked.has_value() || !asked->tool_calls.empty() || !written.contains( "note" ) )
@@ -352,7 +351,7 @@ namespace Mila::Assistant
         }
 
         Mila::Logging::Logger::info( std::format( "The note of {} written again in {:.0f} ms, {}", project_id, took, where ) );
-        recordEvent( { { "kind", where == "waiting" ? "understanding.waiting" : "understanding.noted" }, { "who", "mila" },
+        recordEvent( { { "kind", where == "marked" ? "understanding.marked" : "understanding.noted" }, { "who", "mila" },
             { "project", project_id }, { "conversation", conversation_id_ }, { "name", name } } );
         sendProjects();
     }
@@ -540,41 +539,41 @@ namespace Mila::Assistant
         callAnswered( ToolCall{ std::string( kNameChatName ), arguments }, std::format( "Named this chat {}.", conversation_title_ ), false, false );
     }
 
-    namespace
-    {
-        // The longest a name or a path, and a purpose, is quoted at in what the app says.
-        constexpr std::size_t kQuotedNameCharacters = 120;
-        constexpr std::size_t kQuotedPurposeCharacters = 400;
-
-        /// Words somebody chose, such as a name, as the app may quote them: one line, no longer than @p most characters.
-        std::string quotable( std::string_view words, std::size_t most )
-        {
-            std::string line;
-
-            for ( const char character : trimmed( std::string( words ) ) )
-            {
-                line += static_cast<unsigned char>( character ) < 0x20 ? ' ' : character;
-            }
-
-            if ( line.size() <= most )
-            {
-                return line;
-            }
-
-            // Never cut inside a character.
-            while ( most > 0 && ( static_cast<unsigned char>( line[ most ] ) & 0xC0 ) == 0x80 )
-            {
-                --most;
-            }
-
-            return line.substr( 0, most ) + "...";
-        }
-    }
-
     void SessionProcess::forgetWhatWasSaid()
     {
         day_said_.clear();
         place_said_.clear();
+        actions_told_.clear();
+        actions_told_before_.clear();
+    }
+
+    void SessionProcess::forgetWhatDidNotJoin()
+    {
+        day_said_.clear();
+        place_said_.clear();
+
+        // Put back rather than cleared: a place with no mark is taken for one the conversation has not been in, and what the
+        // person did there would never be told.
+        actions_told_ = actions_told_before_;
+    }
+
+    std::string SessionProcess::newActions( const std::string& project_id )
+    {
+        const std::vector<nlohmann::json> entries = project_id.empty() ? activity_.read() : projects_.history( project_id ).read();
+        const auto told = actions_told_.find( project_id );
+        std::string lines;
+
+        if ( told != actions_told_.end() )
+        {
+            const nlohmann::json root = projectOf( project_id ).value_or( nlohmann::json::object() ).value( "root", nlohmann::json( nullptr ) );
+            const bool writable = root.is_object() && root.value( "access", std::string{} ) == "read_write";
+
+            lines = project_id.empty() ? rememberedLines( entries, told->second ) : projectLines( entries, told->second, writable );
+        }
+
+        actions_told_[ project_id ] = entries.empty() ? std::string{} : entries.back().value( "id", std::string{} );
+
+        return lines;
     }
 
     std::string SessionProcess::appSays()
@@ -615,7 +614,9 @@ namespace Mila::Assistant
 
             if ( !instructions.empty() )
             {
-                place += std::format( "\nThe user's instructions for work in it:\n{}", instructions );
+                place += std::format( "\n{}:\n{}", project->value( "instructions_from", std::string{} ) == "mila"
+                    ? "The instructions for work in it, which you suggested and the user agreed to" : "The user's instructions for work in it",
+                    instructions );
             }
         }
 
@@ -638,6 +639,19 @@ namespace Mila::Assistant
         {
             said += ( said.empty() ? "" : " " ) + place;
             place_said_ = place;
+        }
+
+        // What the person did in the window since the model was last told, in the project in focus, and to what Mila remembers
+        // of them wherever they are (AssistantWhatTheModelIsTold.md 7).
+        actions_told_before_ = actions_told_;
+
+        for ( const std::string& where : conversation_project_.empty() ? std::vector<std::string>{ std::string{} }
+            : std::vector<std::string>{ conversation_project_, std::string{} } )
+        {
+            if ( const std::string lines = newActions( where ); !lines.empty() )
+            {
+                said += ( said.empty() ? "" : "\n" ) + lines;
+            }
         }
 
         return said;
@@ -695,8 +709,8 @@ namespace Mila::Assistant
             local.tm_year + 1900, hour, local.tm_min, local.tm_hour < 12 ? "AM" : "PM", zone[ 0 ] != '\0' ? zone : "unknown", utc );
 
         // Where the user is as they write: the Workspace, or one project, with only the person's own words about it -- its
-        // name and purpose, which they wrote or accepted, and their instructions. Mila's notes reach the conversation as a
-        // result, never here (5.6).
+        // name and purpose, which they wrote or accepted. Its instructions the app says itself (appSays), and Mila's notes
+        // reach the conversation as a result, never here (5.6).
         const std::optional<nlohmann::json> project = projectOf( conversation_project_ );
 
         if ( !project.has_value() )
@@ -705,7 +719,6 @@ namespace Mila::Assistant
         }
 
         const std::string purpose = trimmed( project->value( "purpose", std::string{} ) );
-        const std::string instructions = trimmed( project->value( "instructions", std::string{} ) );
 
         text += std::format( " The user is in their project \"{}\"", project->value( "name", std::string{} ) );
         text += purpose.empty() ? std::string( "." ) : std::format( ": {}", purpose );
@@ -713,11 +726,6 @@ namespace Mila::Assistant
         if ( !purpose.empty() && std::string_view( ".!?" ).find( purpose.back() ) == std::string_view::npos )
         {
             text += '.';
-        }
-
-        if ( !instructions.empty() )
-        {
-            text += std::format( " The user's instructions for it:\n{}", instructions );
         }
 
         return text;
@@ -858,6 +866,18 @@ namespace Mila::Assistant
         }
 
         forgetWhatWasSaid();
+
+        // Its turns are read again as they were, so what the person did since is still to be told.
+        const nlohmann::json told = conversation->value( "actions_told", nlohmann::json::object() );
+
+        for ( auto entry = told.begin(); told.is_object() && entry != told.end(); ++entry )
+        {
+            if ( entry.value().is_string() )
+            {
+                actions_told_[ entry.key() ] = entry.value().get<std::string>();
+            }
+        }
+
         conversation_id_ = id;
         conversation_title_ = conversation->value( "title", std::string{} );
         conversation_named_ = conversation->value( "named", true );

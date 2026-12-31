@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 
 import { createInitialState, reduce, explorerRoot, pathInRoot, milaFilesInRoot, treeKey, stepStartBlock, gitStatusOf } from '../state.js';
 import { nameProblem, listedEntries } from '../views/explorer.js';
-import { planRows, sessionDetails } from '../format.js';
+import { planRows } from '../format.js';
 import { createMockSession } from '../mock/session.js';
 import { createClock } from './clock.js';
 
@@ -218,15 +218,6 @@ test( 'a project shows its plan folded, and a step opens once it has begun and i
     assert.deepEqual( open.slice( 1 ).map( ( row ) => [ row.step, row.status, row.opens ] ),
         [ [ 0, 'done', true ], [ 1, 'in_progress', true ], [ 2, 'pending', false ] ] );
     assert.ok( planRows( plan, true, false ).slice( 1 ).every( ( row ) => !row.opens ), 'its chat was deleted, so there is nowhere to open' );
-} );
-
-test( 'a chat shows the note it left waiting, and nothing else', () =>
-{
-    const project = { id: 'project-1', waiting: { id: 'note-1', derived_from: [ { conversation: 'conversation-1' } ] } };
-    const own = sessionDetails( { id: 'conversation-1', plan: [ { text: 'Build', status: 'done' } ], wrote: [ { path: 'hello.cppm' } ] }, project );
-
-    assert.deepEqual( own.map( ( row ) => [ row.text, row.note ] ), [ [ 'Note waiting for you', true ] ] );
-    assert.deepEqual( sessionDetails( { id: 'conversation-2', commands: { ran: 3, failed: 2, latest: [] } }, project ), [] );
 } );
 
 function planCall( id, name, args, fields = {} )

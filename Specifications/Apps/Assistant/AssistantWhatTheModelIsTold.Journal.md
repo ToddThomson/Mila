@@ -46,3 +46,16 @@ figures first, the same fact was read right every time. The lesson is wider than
 
 A sentence about the clock taught it again. One telling the model always to look up the time had it look up the date too, which it had just been told. Saying what the tool gives, and why the model cannot
 know it, worked where an order did not.
+
+## 2026-12-30: two notes, and words that wait
+
+The next step was meant to be about instructions, and began with a fault in the notes. A note written after reading a page waited for the person, but the buttons to accept it had been taken off the page weeks
+before, so it waited for ever. Worse, the end of a later clean chat wrote the project's note again from the one waiting, and kept the result unmarked. The check that was to stop a planted note had become the way in for one.
+
+Asking the person to vouch for a note was the wrong shape: it turns a reader into an inspector. Keeping two notes needs nobody's approval. The clean one is never replaced by the other, and the other can be read only by a chat that is
+marked for it first. The promise is smaller than before and true: a planted note may be read, and cannot act beyond what a marked chat may do.
+
+Instructions stayed the opposite case. They are followed, so a person has to agree to them, also when they asked for them, because the words are Mila's.
+
+Then the models had their say. Both announced *I've updated the instructions* over a call that had updated nothing, until the answer named the button to press. And told that another note existed, both went to read it every time, needed or not. A softer
+sentence helped one model and hardly the other. In a project that reads many files the clean note will grow old, and that is the open cost of this design.

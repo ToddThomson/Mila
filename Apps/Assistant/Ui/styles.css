@@ -712,7 +712,6 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 
 .explorer-detail.failed { color: var(--error); }
 
-.explorer-detail.note { color: var(--attention); }
 
 .explorer-input {
   flex: 1;
@@ -2502,6 +2501,8 @@ textarea.project-edit { display: block; width: 100%; resize: vertical; }
 /* The project's note under its purpose, with no heading of its own (review, 2026-12-10). */
 .project-note { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--rule); }
 
+.project-suggestion { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--rule); }
+.project-suggestion .note-label { display: block; margin-bottom: 4px; }
 .project-note-source { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; }
 
 .note-questions li { overflow-wrap: anywhere; }

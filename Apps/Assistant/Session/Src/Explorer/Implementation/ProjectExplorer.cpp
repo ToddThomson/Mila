@@ -37,8 +37,8 @@ namespace Mila::Assistant
         }
     }
 
-    ProjectExplorer::ProjectExplorer( Send send )
-        : send_( std::move( send ) )
+    ProjectExplorer::ProjectExplorer( Send send, Changed changed )
+        : send_( std::move( send ) ), changed_( std::move( changed ) )
     {
     }
 
@@ -309,6 +309,11 @@ namespace Mila::Assistant
         }
 
         send_( "project.file_done", std::move( done ) );
+
+        if ( changed_ )
+        {
+            changed_( root.key, action == "new_folder", name );
+        }
 
         nlohmann::ordered_json changed = root.names;
         const std::size_t slash = path.rfind( '/' );

@@ -65,9 +65,9 @@ namespace Mila::Tests::Apps::Assistant
         store.save( project( id, "Garden", "2026-11-21T10:00:00.000Z" ) );
 
         EXPECT_TRUE( store.understanding( id )[ "current" ].is_null() );
-        EXPECT_TRUE( store.understanding( id )[ "waiting" ].is_null() );
+        EXPECT_TRUE( store.understanding( id )[ "marked" ].is_null() );
 
-        const nlohmann::json kept = { { "v", 1 }, { "current", { { "id", "note-1" }, { "summary", "Tomatoes." } } }, { "waiting", nullptr } };
+        const nlohmann::json kept = { { "v", 2 }, { "current", { { "id", "note-1" }, { "summary", "Tomatoes." } } }, { "marked", nullptr } };
         store.saveUnderstanding( id, kept );
 
         EXPECT_EQ( store.understanding( id ), kept );
@@ -75,6 +75,28 @@ namespace Mila::Tests::Apps::Assistant
 
         ASSERT_TRUE( store.remove( id ) );
         EXPECT_TRUE( store.understanding( id )[ "current" ].is_null() );
+    }
+
+    TEST_F( ProjectStoreTest, SuggestedInstructionsAreKeptApartFromTheRecordAndGoOnceAnswered )
+    {
+        const ProjectStore store( folder_ );
+        const std::string id = store.newIdentifier();
+
+        EXPECT_TRUE( store.suggestion( id ).is_null() );
+        EXPECT_THROW( store.saveSuggestion( id, { { "id", "suggestion-1" } } ), std::runtime_error );
+
+        store.save( project( id, "Garden", "2026-11-21T10:00:00.000Z" ) );
+        const nlohmann::json record = *store.load( id );
+        EXPECT_TRUE( store.suggestion( id ).is_null() );
+
+        const nlohmann::json suggested = { { "id", "suggestion-1" }, { "instructions", "Use centimetres." } };
+        store.saveSuggestion( id, suggested );
+        EXPECT_EQ( store.suggestion( id ), suggested );
+        EXPECT_EQ( *store.load( id ), record ) << "a suggestion changed the project's record";
+
+        store.saveSuggestion( id, nullptr );
+        EXPECT_TRUE( store.suggestion( id ).is_null() );
+        EXPECT_NO_THROW( store.saveSuggestion( id, nullptr ) );
     }
 
     TEST_F( ProjectStoreTest, WhatIsSavedIsListedMostRecentlyChangedFirst )

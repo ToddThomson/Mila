@@ -1,11 +1,11 @@
-// What Mila understands (AssistantInterface.md phase 7): a note waiting for the person makes its project wait on them
-// and is shown in Needs you; the action beside Next comes from the app's records, never the note's words; and the
-// mock answers note.decide and an edit as the session does.
+// What Mila understands (AssistantWhatTheModelIsTold.md 5.1 and 6): a project's clean note and its marked one, each shown
+// and edited apart; instructions Mila suggested, which wait on the person; the action beside Next, which comes from the
+// app's records, never the note's words; and the mock, which answers as the session does.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createInitialState, reduce, projectState, workspaceOverview, waitingNotes, projectNextAction, needsYou } from '../state.js';
+import { createInitialState, reduce, projectState, workspaceOverview, suggestedInstructions, planRunSections, projectNextAction, needsYou } from '../state.js';
 import { projectEventText, attentionLine } from '../format.js';
 import { createMockSession } from '../mock/session.js';
 import { createClock } from './clock.js';
@@ -39,7 +39,8 @@ function note( id, fields )
 function project( id, name, fields )
 {
     return { v: 1, id, name, purpose: '', instructions: fields?.instructions ?? '', folders: [], created: at( 10 * hour ),
-        updated: at( 10 * hour ), understanding: fields?.understanding ?? null, waiting: fields?.waiting ?? null };
+        updated: at( 10 * hour ), understanding: fields?.understanding ?? null, understanding_marked: fields?.marked ?? null,
+        suggested_instructions: fields?.suggested ?? null };
 }
 
 function chat( id, projectId, fields )
@@ -54,23 +55,19 @@ function workspace( projects, chats )
     return apply( [ { type: 'projects.list', items: projects }, { type: 'conversations.list', items: chats ?? [] } ] );
 }
 
-// 2026-12-16: only what the person can understand and act on is shown, and a note waiting for its check is not.
-function aNoteWaitingMakesNoProjectWaitOnThePerson()
+function aSuggestionWaitsOnThePersonAndANoteNever()
 {
-    const state = workspace( [ project( 'p-garden', 'Garden', { understanding: note( 'note-1' ), waiting: note( 'note-2', { exposed: true } ) } ),
-        project( 'p-calc', 'Calculator', { understanding: note( 'note-3' ) } ) ] );
+    const suggested = { id: 'suggestion-1', instructions: 'Use centimetres.', made: at( hour ), conversation: 'c-soil', exposed: false };
+    const state = workspace( [ project( 'p-garden', 'Garden', { understanding: note( 'note-1' ), marked: note( 'note-2', { exposed: true } ) } ),
+        project( 'p-calc', 'Calculator', { suggested } ) ] );
 
-    assert.equal( projectState( state, 'p-garden' ), 'quiet', 'a waiting note made its project wait' );
-    assert.equal( projectState( state, 'p-calc' ), 'quiet', 'a current note made its project wait' );
-
-    const rows = waitingNotes( state );
-
-    assert.equal( rows.length, 1 );
-    assert.equal( rows[ 0 ].note.id, 'note-2' );
-    assert.deepEqual( workspaceOverview( state ).waitingProjects, [] );
+    assert.equal( projectState( state, 'p-garden' ), 'quiet', 'a note made its project wait' );
+    assert.equal( projectState( state, 'p-calc' ), 'waiting' );
+    assert.deepEqual( suggestedInstructions( state ).map( ( held ) => held.id ), [ 'p-calc' ] );
+    assert.deepEqual( workspaceOverview( state ).waitingProjects.map( ( summary ) => summary.project.id ), [ 'p-calc' ] );
 }
 
-test( 'a note waiting for its check makes no project wait on the person', aNoteWaitingMakesNoProjectWaitOnThePerson );
+test( 'a suggestion waits on the person, and a note never', aSuggestionWaitsOnThePersonAndANoteNever );
 
 function theActionBesideNextComesFromTheAppsRecordsNotTheNote()
 {
@@ -121,7 +118,8 @@ test( 'the action beside Next comes from the app\'s records, never the note\'s w
 
 function everyNoteEventIsSaidInWords()
 {
-    for ( const kind of [ 'understanding.noted', 'understanding.waiting', 'understanding.accepted', 'understanding.declined',
+    for ( const kind of [ 'understanding.noted', 'understanding.marked', 'project.instructions', 'instructions.suggested', 'instructions.declined',
+        'file.made', 'file.renamed', 'understanding.waiting', 'understanding.accepted', 'understanding.declined',
         'understanding.edited', 'understanding.cleared' ] )
     {
         const text = projectEventText( { kind, project: 'p-garden', name: 'Garden' }, 'Garden', null );
@@ -160,33 +158,59 @@ function startScenario20()
     return { send, named };
 }
 
-function theMockAnswersANoteDecidedAndAnEditAsTheSessionDoes()
+function eachNoteIsEditedAndClearedApartAndKeepsItsMark()
 {
     const { send, named } = startScenario20();
     const calculator = () => named( 'Calculator app' );
+    const clean = calculator().understanding.id;
+    const marked = calculator().understanding_marked.id;
 
-    assert.ok( calculator().waiting !== null, 'the scenario has no note waiting' );
+    send( { type: 'project.update', id: calculator().id, note: marked, understanding: { summary: 'In my words.', questions: [ 'One?' ], next: 'Sow.' } } );
 
-    const waitingId = calculator().waiting.id;
-    send( { type: 'note.decide', project: calculator().id, id: waitingId, decision: 'accept' } );
+    assert.equal( calculator().understanding_marked.summary, 'In my words.' );
+    assert.deepEqual( calculator().understanding_marked.questions, [ 'One?' ] );
+    assert.equal( calculator().understanding_marked.exposed, true, 'an edit removed the mark' );
+    assert.equal( calculator().understanding_marked.source.author, 'person' );
+    assert.equal( calculator().understanding.id, clean, 'the edit of one note changed the other' );
 
-    assert.equal( calculator().waiting, null );
-    assert.equal( calculator().understanding.id, waitingId );
-    assert.equal( calculator().understanding.exposed, true, 'accepting removed the mark' );
+    const refused = send( { type: 'project.update', id: calculator().id, note: marked, understanding: null } );
 
-    send( { type: 'project.update', id: calculator().id, understanding: { summary: 'In my words.', questions: [ 'One?' ], next: 'Sow.' } } );
+    assert.ok( refused.some( ( event ) => event.type === 'error' ), 'a note written again since was cleared' );
+    assert.notEqual( calculator().understanding_marked, null );
 
-    assert.equal( calculator().understanding.summary, 'In my words.' );
-    assert.deepEqual( calculator().understanding.questions, [ 'One?' ] );
-    assert.equal( calculator().understanding.exposed, true, 'an edit removed the mark' );
-    assert.equal( calculator().understanding.source.author, 'person' );
-
-    send( { type: 'project.update', id: calculator().id, understanding: null } );
+    send( { type: 'project.update', id: calculator().id, note: clean, understanding: null } );
 
     assert.equal( calculator().understanding, null );
+    assert.notEqual( calculator().understanding_marked, null );
 }
 
-test( 'the mock answers a note decided and an edit as the session does', theMockAnswersANoteDecidedAndAnEditAsTheSessionDoes );
+test( 'each note is edited and cleared apart, and keeps its mark', eachNoteIsEditedAndClearedApartAndKeepsItsMark );
+
+function suggestedInstructionsAreInForceOnlyOnceUsed()
+{
+    for ( const decision of [ 'use', 'decline' ] )
+    {
+        const { send, named } = startScenario20();
+        const calculator = () => named( 'Calculator app' );
+        const suggested = calculator().suggested_instructions;
+
+        assert.equal( calculator().instructions, '' );
+        assert.ok( send( { type: 'instructions.decide', project: calculator().id, id: 'another', decision } ).some( ( event ) => event.type === 'error' ) );
+        assert.notEqual( calculator().suggested_instructions, null );
+
+        send( { type: 'instructions.decide', project: calculator().id, id: suggested.id, decision } );
+
+        assert.equal( calculator().suggested_instructions, null );
+        assert.equal( calculator().instructions, decision === 'use' ? suggested.instructions : '' );
+    }
+
+    const { send, named } = startScenario20();
+
+    send( { type: 'project.update', id: named( 'Calculator app' ).id, instructions: 'Mine.' } );
+    assert.equal( named( 'Calculator app' ).suggested_instructions, null, 'the person\'s own words left the suggestion waiting' );
+}
+
+test( 'suggested instructions are in force only once the person uses them', suggestedInstructionsAreInForceOnlyOnceUsed );
 
 function aNewChatInAProjectIsGivenItsNoteAndMilaNotesWhatTheTurnChanged()
 {
@@ -222,3 +246,15 @@ function deletingTheChatANoteRestsOnClearsIt()
 }
 
 test( 'deleting the chat a note rests on clears it', deletingTheChatANoteRestsOnClearsIt );
+
+test( 'a suggestion stands beside the step it was made in, never folded into it', () =>
+{
+    const call = ( id, name, args, fields = {} ) => ( { kind: 'tool', id, name, arguments: JSON.stringify( args ), result: 'Done.', isError: false, ...fields } );
+    const items = planRunSections( 'entry-1', [ call( 'a', 'update_step', { step: 1, status: 'in_progress' } ),
+        call( 'b', 'change_project', { instructions: 'Use centimetres.' }, { offer: { kind: 'instructions', id: 's', state: 'waiting' } } ),
+        call( 'c', 'read_file', { path: 'a.txt' } ), call( 'd', 'update_step', { step: 1, status: 'done' } ) ], [ { text: 'Build', status: 'done' } ] );
+
+    assert.deepEqual( items.map( ( item ) => item.kind ), [ 'step', 'block' ] );
+    assert.deepEqual( items[ 0 ].blocks.map( ( block ) => block.id ), [ 'a', 'c', 'd' ] );
+    assert.equal( items[ 1 ].block.id, 'b' );
+} );

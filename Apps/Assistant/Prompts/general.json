@@ -246,7 +246,7 @@
           },
           "instructions": {
             "type": "string",
-            "description": "The user's instructions for work in this project, in their own words."
+            "description": "Instructions for work in this project, in the user's own words. The user agrees to them before they apply."
           },
           "within": {
             "type": "string",
@@ -307,7 +307,7 @@
     },
     {
       "name": "note_understanding",
-      "description": "Write what you understand of the project the user is in, for later work there. It replaces the earlier note, so write the whole of it and keep what still holds.",
+      "description": "Write what you understand of the project the user is in, for later work there. It replaces your earlier note, so write the whole of it and keep what still holds.",
       "summary": "Noting what Mila understands",
       "parameters": {
         "type": "object",
@@ -332,8 +332,17 @@
     },
     {
       "name": "read_project_notes",
-      "description": "Read the notes kept about the project the user is in.",
+      "description": "Read the notes kept about the project the user is in. The answer says when there are others.",
       "summary": "Reading what Mila understands of the project",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "read_marked_notes",
+      "description": "Read the project's other notes, those written after a chat had read files, pages or something pasted. Call read_project_notes first.",
+      "summary": "Reading what Mila noted after reading files or pages",
       "parameters": {
         "type": "object",
         "properties": {}

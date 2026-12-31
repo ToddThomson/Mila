@@ -33,14 +33,6 @@ loosening gives away. Found while designing the contained decoder.
 Word: *secure*. Windows' decoders were checked inside MXC and work. ImageIO under Seatbelt was not: HEIC may use a system service the profile refuses. The same check, before
 the Mac's decoder is built. Found while designing the contained decoder.
 
-## A project's note written before pastes are marked may rest on pasted words
-
-`Apps/Assistant/Session/Src` (the understanding of a project), `Specifications/Apps/Assistant/AssistantInterface.md` 5.6 @ f54a6bb3
-
-Word: *secure*. A note from a chat that read something from outside waits for the person. One from a chat where the person only pasted was kept at once, because a
-paste counted as typed. Those notes are given to new chats. What Mila remembers about the person has the same doubt and is decided
-(`AssistantPersonRecord.md` 3.1); notes already kept are not. Found while writing that rule.
-
 ## Beside a program that holds pinned memory on two cards, a second program is told less is left than there is
 
 `Lib/Src/Dnn/Compute/Devices/Cuda/Implementation/CudaPinnableHostMemory.cpp` (`readPinnableHostMemory`), `Specifications/Deployment/Deployment.md` 3.7 @ 23099843
@@ -221,3 +213,11 @@ keeps a belief shown wrong, marked refuted, in a project's journal, and that is 
 Asked in one project about a flight noted in another, Gemma 4 12B searched 108 and 115 times in one reply, other words each time, and was still going when the test stopped it at 40 seconds. In eight chats asked that at +245, two did so and three more made 35 to 54 calls. At
 +246 the most in eight was 26. The repetition guard counts the same calls with nothing changing, so new words pass it, and Mila Assistant sets no limit on rounds. Two causes: no tool reaches the other project (`AssistantWhatTheModelIsTold.md` 5, one search, takes most of it away), and
 nothing counts searches that found nothing. Whether the guard should count those is the library's question. Found while measuring what the model is told.
+
+## On Gemma 4 a chat's summary often runs out of room while the model is still thinking, and the person waits about nine seconds for nothing
+
+`Apps/Assistant/Session/Src/Implementation/SessionProcess.Conversations.cpp` (`summarizeProjectSessions`' `kReplyTokens`, 1,024, and the same in `renewProjectNote`) @ 82590882
+
+When a project's chat ends, Mila asks the model for a summary of it, in at most 1,024 tokens, reasoning included. The code calls the number *a starting value, not measured*. In test runs of short chats at +247, Gemma 4 26B-A4B used all of it without writing the summary in 7 chats and wrote 17;
+Gemma 4 12B 9 and 48; Qwen 4 35B-A3B never ran out. The project's list then shows only what the records prove, and the next chat waits 8.7 to 9.5 seconds (26B-A4B) for the failed attempt. The question already says that there is nothing to work out. To look at: whether an aside can be asked with thinking off, and what
+that does to the summary. Found while testing on both MoE models.

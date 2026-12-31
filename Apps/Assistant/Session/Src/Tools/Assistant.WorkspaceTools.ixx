@@ -37,8 +37,11 @@ namespace Mila::Assistant
         /// Rewrites what Mila understands of the project in focus (AssistantInterface.md 6).
         static constexpr std::string_view kNoteUnderstandingName = "note_understanding";
 
-        /// Reads the project's current note (AssistantInterface.md 5.6).
+        /// Reads the project's clean note, and says when there is a marked one (AssistantWhatTheModelIsTold.md 5.1).
         static constexpr std::string_view kReadProjectNotesName = "read_project_notes";
+
+        /// Reads the project's marked note, which rests on content from outside and so marks the chat.
+        static constexpr std::string_view kReadMarkedNotesName = "read_marked_notes";
 
         /// Says the person's date, time and time zone now, and where they are. The app says the day and the place itself
         /// (SessionProcess::appSays); the time is the model's to look up.

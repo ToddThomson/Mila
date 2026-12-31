@@ -18,7 +18,7 @@ What can still close the tree is a **release-window hold**: during a release the
 
 One rule outlives the freeze, because it was never really about it: **an app adds no capability to the library**, it only exposes what the library already has. So a gap between what Mila can do and what Chat or MIS reaches is a defect in the demonstration, not a feature request.
 
-Primary validated targets: Llama 3.2 3B Instruct (BF16, FP8, FP4), Llama 3.1 8B Instruct (FP4 default, FP8 alternative), Gemma 4 12B Instruct (Q4_0), and Qwen 4 35B-A3B (Q4_0 experts, Q8_0 dense layers). Qwen 3.8 27B is deprecated (2026-12-27): its v0.20 FP4 package still loads, it gets no new work, and Qwen 4 27B replaces it once it has an official release. The chat harness has **no compiled-in default model** — a fresh store has none, and one is installed by name.
+Primary validated targets: Llama 3.2 3B Instruct (BF16, FP8, FP4), Llama 3.1 8B Instruct (FP4 default, FP8 alternative), Gemma 4 12B Instruct (Q4_0), Gemma 4 26B-A4B Instruct (Q4_0), and Qwen 4 35B-A3B (Q4_0 experts, Q8_0 dense layers). Qwen 3.8 27B is deprecated (2026-12-27): its v0.20 FP4 package still loads, it gets no new work, and Qwen 4 27B replaces it once it has an official release. The chat harness has **no compiled-in default model** — a fresh store has none, and one is installed by name.
 
 ---
 
@@ -193,6 +193,9 @@ prototypes and specs included.
 - **A model is measured at its defaults:** the template's default thinking and effort, the publisher's recommended
   sampling, and a reply budget its card allows. When time is short, shrink the sample, never the configuration.
   Greedy decoding is for comparing two engines on the same weights.
+- **What a model does in an app is measured on three models, each on the card it is for:** the two mixtures of experts,
+  Gemma 4 26B-A4B and Qwen 4 35B-A3B, on the 16 GB RTX 5060 Ti, and Gemma 4 12B on the 12 GB RTX 4070. A result names
+  its model and its card, and the two cards' runs are not made at once unless the host's memory is shown to hold both.
 - **A model runs in the format it was trained for.**
 - **Comparisons are fair:** like for like (the KV cache too), the competitor tuned, the same conditions, the same work
   timed. Honesty is never traded to promote Mila.
