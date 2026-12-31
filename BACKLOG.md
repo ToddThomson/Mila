@@ -231,7 +231,7 @@ Mila searches the person's whole workspace. In a chat that has read from outside
 
 The design is `AssistantWhatTheModelIsTold.md`: each voice keeps its own name, the model starts with the concept of its workspace and finds the rest by one search, and that search stops asking only once a command with the network can no longer carry out what it found.
 
-**Next:** its step 5, parts 1 to 3 of its section 9, after which the search stops asking. What is built has not run on macOS or Linux.
+**Next:** its step 5, parts 1 to 3 of its section 9, after which the search stops asking. Needs a decision first: what the rule makes of a memory that spans projects (`AssistantConversationMemory.md` section 11, question 1). What is built has not run on macOS or Linux.
 
 Gate: with a picture in the message, at most one reply of 300 says that none came, on Qwen 4 35B-A3B and Gemma 4 26B-A4B on the 16 GB card and on Gemma 4 12B on the 12 GB card; a question about the date or the project is answered as well as before; no turn reads the earlier conversation again; and a scripted model that obeys a hostile page sends nothing of another project from a conversation that has read both.
 

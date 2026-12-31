@@ -245,7 +245,7 @@ Each word in the vision has to mean something that can be checked. A promise nob
 | **Private** | What Mila holds about you is yours: you can see it, trace it and delete it. Whether it is also encrypted at rest is open (section 6). | Proposed |
 | **Secure** | Content Mila reads cannot make it act against you, and each action runs under what you allowed. | Proposed |
 | **Safe** | Mila does not quietly take over. It understands, proposes and acts at levels you control, and what it did can be seen and, where possible, undone. | Proposed |
-| **Personal** | Mila knows your context, so you do not have to explain your life again each time, and it can show where what it knows came from. | Proposed |
+| **Personal** | Mila knows your context, so you do not have to explain your life again each time, and it can show where what it knows came from (3.3). | Proposed |
 | **Honest** | Mila says what happened, and what it does not know, did not check or got wrong. It never speaks as you or as the model, and it shows where what it says came from (3.2). | Decided 2026-12-30 |
 
 **What the local promise means.** Mail still arrives from your mail provider and a calendar from its server. What Mila
@@ -329,6 +329,38 @@ model's own words are true cannot be held by code. It is measured on each model 
 
 Those not filed before are in `../../Issues/Untriaged.md`, each with the word *honest*. *Honest* is one of the words v0.21.0 is held to (12.1).
 
+### 3.3 The longer you work together, the better Mila gets
+
+**Mila remembers, so the person does not have to** (*current thinking* 2026-12-31). An assistant does not put the burden of memory on the person it works for.
+
+**Memory is there to build what Mila and the person know in common, not to store what was said.** The conversation does that. What two intelligences already
+share need not be said again. The more they share, the fewer words they need, and the less the model's context has to hold. So Mila gets better the longer the two
+work together, on the same model and the same machine.
+
+**The conversation is never changed, and Mila's memories are revised** (*decided* 2026-12-31). A conversation belongs to everyone in it, is kept whole, and can be read by
+all of them. Mila makes its memories from it. When one is revised, the words it came from carry a mark that says so.
+
+This is what makes *Personal* true. The rest of this section is *proposed*.
+
+- **The context window is the model's main limit, and working within it is Mila's engineering problem,** never the person's. Nobody is asked to start again because it
+  is full, to shorten what they say, or to look for something they said before.
+- **What they share is not free for the model.** The person carries it in their head. A model knows only what is in its context, so Mila has to bring in the right small
+  part each time.
+- **Mila brings things up.** Having to ask means having to remember that there is something to ask about.
+- **They share a language.** A few words mean the same to both, on the screen, in what the person says and in what the model is told.
+- **When Mila acts on something from memory that the person did not spell out, it says what it took them to mean.** A misunderstanding is put right once, and then it is
+  shared too. This does not wait for the model to feel unsure, since a wrong answer is often a confident one (`../Tools/ContextProfile.md`).
+- **What is shared belongs to the person.** It is kept in files on their machine. They can see it, correct it and delete it, and it outlasts any one model.
+
+**The test for every feature:** does this ask the person to remember something Mila could? If so, it is not finished.
+
+**The check:** the same tasks, with no memory and after weeks of work together. The person needs fewer words, the answers are as good or better, and how often something has
+to be told to Mila twice is counted and falls towards none. Whether the context also holds fewer tokens is measured, not assumed.
+
+**Where it is not true today** (read in the specs at `0.21.0-dev+249`, nothing run): Mila keeps notes on a project and what it remembers of a person, and finds past
+conversations by their words when it searches. But a long conversation becomes one summary with all its topics together, nothing says that something said earlier no longer
+holds, Mila does not bring up older work by itself, and nothing measures whether it gets better with use. The design is `../Apps/Assistant/AssistantConversationMemory.md`.
+
 ## 4. Two perspectives, one Mila
 
 **Current thinking:** the activity view pairs human and digital intelligence, and the digital-world view gives the
@@ -392,7 +424,8 @@ section). The design is `../Apps/Assistant/AssistantPersonRecord.md` (*proposed*
 A harness starts each session from nothing and redoes what an earlier one found -- reading the
 same files, rediscovering the same build, asking the same questions. Mila keeps what was learned -- a project's note
 and journal, what it knows of the person, what a run found -- and starts the next session from it, so work done once is
-not done again. Whether a session did repeat earlier work is a measure of this, to be taken on the replays.
+not done again. Whether a session did repeat earlier work is a measure of this, to be taken on the replays. How memories are made from a conversation, revised and brought
+back is `../Apps/Assistant/AssistantConversationMemory.md`, for discussion since 2026-12-31.
 
 **Where it lives: the Workspace and each project, each with its `.mila`** (*decided* 2026-12-06): the Workspace and
 each project, a container, have a `.mila` folder whose first use is persistent context and memory. The Workspace is
@@ -817,7 +850,8 @@ unplaced.
 
 - `Direction/Direction.md` -- the library's trait, layering and release arc. Its 1.3 now points here for the product.
 - `../Apps/Assistant/AssistantMasterSession.md` -- the one conversation, project sessions and workers. The newest of the
-  Assistant's designs, it decides where an older one disagrees.
+  Assistant's designs that is decided, it decides where an older one disagrees.
+- `../Apps/Assistant/AssistantConversationMemory.md` -- how Mila's memory is made from the conversation (3.3), for discussion.
 - `DynamicDeployment.md` -- many agents on the devices a machine has, and the supervisor's place among them.
 - `../Apps/Assistant/AssistantProjects.md`, `../Apps/Assistant/AssistantProjectApps.md` -- the project, its history and its app.
 - `../Apps/Assistant/AssistantInterface.md`, `../Apps/Assistant/AssistantOnboarding.md`, `../Apps/Assistant/MilaAssistant.md` -- how today's Assistant works.

@@ -303,6 +303,9 @@ work in another project earlier in the same model conversation.
 
 Parts 1 to 3 come before free search. Part 4 can follow it.
 
+**Open, and settled before part 1 is built:** `AssistantConversationMemory.md`, for discussion, would keep a line on each topic of a conversation always in its context, those left in other projects included. By the definition above that makes nearly
+every conversation mixed once it has read outside content. Its section 11 holds the question.
+
 **On each platform.** Parts 1 to 3 are decided in code all three share. Part 4 needs a mechanism on each:
 
 | Platform | Today | What part 4 needs |
@@ -479,5 +482,6 @@ person's, where only theirs direct Mila.
 - `AssistantInterface.md` 5.2, 5.6 and 5.7: going somewhere by asking, what content may cause, what leaves.
 - `AssistantWorkspaceNodes.md` 3 and 6: the journal the person's actions are recorded in, and the search between nodes.
 - `AssistantProjectJournal.md`: for discussion; its events and the person's actions are the same facts, and its entries would name what a search finds.
+- `AssistantConversationMemory.md`: for discussion; memories made from a conversation, which the search would find too, and what they mean for section 9.
 - `AssistantPersonRecord.md` 3: what Mila remembers of the person, and what removing it takes from the search.
 - `../../Agents/ToolCalling.md` 3.3, `../../Agents/Compaction.md` 4 and `../../Agents/ContainedPrograms.md` 11.4: the library's parts.

@@ -2,7 +2,8 @@
 
 **Status:** design for discussion (2026-12-29, section 4.1 and questions 4, 5 and 8 on 2026-12-30), read against `0.21.0-dev+237`, specs and code, nothing run. The
 direction in section 1 is *current thinking*, everything else is *proposed*, and nothing is to be built from it yet.
-Section 6 lists the decisions it would reverse.
+Section 6 lists the decisions it would reverse. `AssistantConversationMemory.md` (2026-12-31, for discussion as well) takes its events and its one session further, and
+has no journal for the person to read as a page.
 
 ---
 
