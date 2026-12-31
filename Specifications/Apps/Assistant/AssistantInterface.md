@@ -76,7 +76,7 @@ Seven rules follow, and every section below is held to them:
 
 - **One conversation, in chats.** Mila has one prompt and the same tools wherever the person is (`AssistantMasterSession.md`
   4). Each chat belongs to the Workspace or to one project, and an earlier one is opened to be read.
-- **Going somewhere and finding things by asking** (5.2): `open_place` and `search_chats`.
+- **Going somewhere and finding things by asking** (5.2): `open_place` and `search_workspace`.
 - **Projects** are made, changed, renamed and deleted by the person or by Mila when asked (6; `AssistantWorkspaceNodes.md`
   5.2). Work with files or commands is a project's, in its own folder (5.5).
 - **What Mila understands of a project** is a note Mila keeps and the person can edit (5.6, 8). **A project's plan** is one,
@@ -494,32 +494,27 @@ for them. They differ in what they can bring into a chat, so they are kept apart
   to choose from. **No name is listed in the system prompt:** names are the person's data, and one unchanging prompt
   keeps the start every chat reuses (section 5.5, *Measured*). It runs without asking. In an exposed chat (section 5.6)
   a match of several returns no names, and the window asks the person which they meant.
-- **`search_chats`** (`words`; `find_records` until 2026-12-22, when *records* came to mean a project's files alone) is the read-only *find it* of the vision's step 9, over past chats first and then a
-  folder the person has given. It returns each match, where it is, and the passage that matched, so an answer can cite
-  it. It runs without asking in a chat not yet exposed and is asked, with its words shown, in one that is. A match from
-  an exposed chat, or from a file, exposes the chat that reads it. (Not `find`, which sits too close to `find_files`.)
-
-**To be replaced** (*decided* 2026-12-30, not built): for the model, `search_chats` and `search_records` become one search over the workspace, which also lists
-the projects without moving the pane, and one tool that opens what it found (`AssistantWhatTheModelIsTold.md` 5). `open_place` stays, for taking the person somewhere.
+- **`search_workspace`** and **`read_found`** (*built* at `0.21.0-dev+249`) are the read-only *find it* of the vision's step 9: one search by words over the projects, their notes, plans and records, and every earlier
+  chat, which also lists the projects without moving the pane, and one tool that opens what it found. `AssistantWhatTheModelIsTold.md` 5 is their design. Until then the model searched past chats with
+  `search_chats` (`find_records` until 2026-12-22) and records with `search_records`, which a project's app keeps.
 
 Whether models call them well, and do not call them when the person is only talking, is measured on Gemma 4 12B Q4_0
 before they are on by default, and on every model in a final run (`ToolCalling.md`'s working model; Llama's
-over-calling, 2026-10-25, may make its default differ). `search_chats` is also measured on what it is for: found, cited
+over-calling, 2026-10-25, may make its default differ). The search is also measured on what it is for: found, cited
 correctly, and honest when nothing matches.
 
 **As built at phase 5** (`0.21.0-dev+160`): `Assistant.Places` matches the
-words and says what a place shows, and `Assistant.RecordSearch` searches the stored chats; both are the session's, in
+words and says what a place shows, and `Assistant.RecordSearch` searched the stored chats until `Assistant.WorkspaceSearch` replaced it; both are the session's, in
 `Apps/Assistant/Session/Src/Tools/`. A view is named by its own word (`workspace`, `projects`, `chats`, `activity`,
 `reach`); a project or chat by its exact name, or else by each word left once *the*, *my*, *project* and *chat* are
 dropped being the start of a word in its name. A list's result gives names and whether each waits on the person, the
 chat asking never counting as waiting; in an exposed chat it gives only how many, so no list of the person's names
 enters a chat that has read from outside. The session sends `turn.went` before the call's result and keeps it on the
 stored call, so a chat opened again shows *Opened Calculator app* and goes nowhere. A chat other than the one replying
-opens once the reply ends. `search_chats` drops a few common words and needs every
+opens once the reply ends. `search_chats` dropped a few common words and needed every
 other word in an exchange, a message of the person's and Mila's reply to it searched together, since an answer seldom
 repeats the words of its question: searched message by message, Q4_0 on the Mac found *Which tomatoes did we choose for
-the south bed?* without its answer and went on searching and opening places. It says per match when its chat had read
-from outside, which the model reads as well as the gate.
+the south bed?* without its answer and went on searching and opening places. An exchange is still what is found.
 
 **Measured** (2026-11-20, Gemma 4 12B Q4_0 on the M1 Pro, its defaults, thinking on; 34 questions asked twice in new
 chats of a seeded workspace of three projects and six chats, each chat deleted after its question so no later search
@@ -689,9 +684,8 @@ chat it is in (`AssistantWhatTheModelIsTold.md` 5.2). So reading a page marks no
 | Tool | In a chat not exposed | In an exposed chat |
 |---|---|---|
 | `where_and_when`, `open_place` | Runs | Runs; `open_place` with several matches goes to the person, not the model |
-| `search_chats` | Runs, read-only | Asked, its words shown |
+| `search_workspace`, `read_found` | Runs, read-only | Runs for what is kept in the place in focus itself; asked each time for anything else, with the words and where it would look (`AssistantWhatTheModelIsTold.md` 5.4) |
 | `read_file`, `list_folder` and the other reads in the project's own folder, and its records | Runs | Runs |
-| `search_records` across the workspace | Runs | Asked |
 | `write_file`, `edit_file`, `write_app` in the project's own folder at *Read and change* | Runs (rule 1's exception) | Runs, each write on record |
 | `run_command` with no network in the project's own folder at *Read and change* | Asked, with *Allow for this chat*; runs unasked once a change it makes can be restored | The same |
 | `run_command` with the network, `run_program` | Asked every time | Asked every time |
@@ -844,7 +838,7 @@ Chat's settings are its `Chat` area (ChatConfiguration.md 7). The folder and an 
 **A project's name, purpose and instructions** reach a chat in the app's turn, before the person's message, and **its notes and records** through the
 model's own calls (`AssistantWhatTheModelIsTold.md` 4). Neither is ever in the system prompt, which is the same everywhere (`AssistantMasterSession.md` 4.1).
 
-**Every lasting thing Mila derives is a record of one shape** (*proposed*, the vision's section 6), so `search_chats`, the
+**Every lasting thing Mila derives is a record of one shape** (*proposed*, the vision's section 6), so `search_workspace`, the
 drawers and deletion read one form:
 
 ```

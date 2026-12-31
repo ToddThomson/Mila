@@ -379,6 +379,7 @@ namespace Mila::Assistant
 
         conversation_id_ = store_.newIdentifier();
         conversation_title_ = std::string( kSetupChatTitle );
+        conversation_title_marked_ = false;
         conversation_named_ = true;
         conversation_created_ = timestamp();
         conversation_project_.clear();
@@ -490,12 +491,12 @@ namespace Mila::Assistant
         }
         catch ( const std::invalid_argument& refused )
         {
-            return std::format( "Nothing was kept: {}. Give one short statement about the user, and kind said or inferred.",
-                refused.what() );
+            return std::format( "{}: {}. Give one short statement about the user, and kind said or inferred.",
+                kNothingKept, refused.what() );
         }
         catch ( const std::exception& failure )
         {
-            return std::format( "Nothing was kept: {}.", failure.what() );
+            return std::format( "{}: {}.", kNothingKept, failure.what() );
         }
     }
 

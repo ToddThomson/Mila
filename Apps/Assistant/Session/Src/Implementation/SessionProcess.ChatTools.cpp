@@ -344,16 +344,6 @@ namespace Mila::Assistant
         return describePlace( place, projects, chatsListed(), conversation_id_, names_allowed );
     }
 
-    Mila::Agents::ToolResult SessionProcess::findRecordsIn( const std::string& arguments ) const
-    {
-        const nlohmann::json parsed = nlohmann::json::parse( arguments, nullptr, false );
-        const std::string words = parsed.is_object() ? parsed.value( "words", std::string{} ) : std::string{};
-        const std::vector<nlohmann::json> conversations = store_.loadAll();
-        const std::vector<nlohmann::json> projects = projects_.list();
-
-        return findRecords( words, conversations, projects, conversation_id_ );
-    }
-
     void SessionProcess::usePrompt( const std::filesystem::path& path )
     {
         prompt_ = PromptFile::load( path );

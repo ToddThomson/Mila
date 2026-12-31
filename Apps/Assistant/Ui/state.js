@@ -1011,6 +1011,7 @@ function reduceToolApproval( turn, message )
         inWhatYouBrought: message.in_what_you_brought === true,
         projectFolders: Array.isArray( message.folders ) ? message.folders : [],
         places: Array.isArray( message.places ) ? message.places : [],
+        search: message.search ?? null,
         proposed: message.project !== null && typeof message.project === 'object' ? message.project : null };
 
     return updateToolBlock( turn, message.call_id, change );

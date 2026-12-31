@@ -41,6 +41,21 @@ namespace Mila::Assistant
             std::filesystem::path root;
         };
 
+        /// A record as a search of the workspace looks through it (AssistantWhatTheModelIsTold.md 5).
+        struct Searched
+        {
+            std::string id;
+
+            /// When what it holds happened, as its reader wrote it, or empty.
+            std::string when;
+
+            /// Every word it holds, its file's name with them.
+            std::string text;
+
+            /// Whether its content is among them: one past what a search reads is not.
+            bool whole{ true };
+        };
+
         /// Each project by its id.
         using Projects = std::map<std::string, Project, std::less<>>;
 
@@ -72,6 +87,9 @@ namespace Mila::Assistant
          */
         [[nodiscard]] nlohmann::ordered_json answer( std::string_view project, std::string_view tool, const nlohmann::json& arguments,
             Caller caller ) const;
+
+        /// Give each record of the project @p project to @p look, newest first; none where it has no folder.
+        void lookThrough( std::string_view project, const std::function<void( const Searched& )>& look ) const;
 
     private:
 

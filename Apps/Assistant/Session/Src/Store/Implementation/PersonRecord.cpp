@@ -8,6 +8,7 @@ module Assistant.PersonRecord;
 import std;
 import nlohmann.json;
 import Assistant.StoreFile;
+import Assistant.WorkspaceTools;
 
 namespace Mila::Assistant
 {
@@ -237,6 +238,34 @@ namespace Mila::Assistant
         const auto exposure = chat->find( "exposure" );
 
         return exposure != chat->end() && exposure->is_array() && exposure->empty();
+    }
+
+    bool rememberedWasRemoved( const nlohmann::json& call, const std::vector<nlohmann::json>& entries )
+    {
+        const auto text = []( const nlohmann::json& object, const char* key )
+            {
+                const auto value = object.is_object() ? object.find( key ) : object.end();
+
+                return object.is_object() && value != object.end() && value->is_string() ? value->get<std::string>() : std::string{};
+            };
+
+        const std::string result = text( call, "result" );
+
+        // One stopped before its result kept nothing.
+        if ( text( call, "name" ) != WorkspaceTools::kRememberAboutUserName || result.empty() || result.starts_with( kNothingKept )
+            || call.value( "is_error", false ) )
+        {
+            return false;
+        }
+
+        const std::string kept = folded( oneLine( text( nlohmann::json::parse( text( call, "arguments" ), nullptr, false ), "text" ) ) );
+        const std::string when = text( call, "time" ).substr( 0, 19 );
+
+        // To the second, since an entry's time has no fraction. A call is stored once it has run, so never before its entry.
+        return std::ranges::none_of( entries, [&]( const nlohmann::json& entry )
+            {
+                return folded( text( entry, "text" ) ) == kept && ( when.empty() || text( entry, "time" ).substr( 0, 19 ) <= when );
+            } );
     }
 
     bool PersonRecord::remove( std::string_view id )

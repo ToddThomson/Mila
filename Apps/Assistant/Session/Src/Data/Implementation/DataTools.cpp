@@ -324,6 +324,21 @@ namespace Mila::Assistant
                 { "text", text->substr( starts[ part - 1 ], starts[ part ] - starts[ part - 1 ] ) } };
         }
 
+        /// JSON with a space in place of each escape, so that a word after a written line break is not read as *nword*.
+        std::string withoutEscapes( std::string text )
+        {
+            for ( std::size_t at = text.find( '\\' ); at != std::string::npos && at + 1 < text.size(); at = text.find( '\\', at ) )
+            {
+                const std::size_t length = text[ at + 1 ] == 'u' ? 6 : 2;
+                const std::size_t end = std::min( at + length, text.size() );
+
+                std::fill( text.begin() + static_cast<std::ptrdiff_t>( at ), text.begin() + static_cast<std::ptrdiff_t>( end ), ' ' );
+                at = end;
+            }
+
+            return text;
+        }
+
         /// Up to kPassageSide characters either side of the first of @p words in @p text, or empty when none is in it.
         std::string passageOf( std::string_view text, const std::vector<std::string>& words )
         {
@@ -340,6 +355,32 @@ namespace Mila::Assistant
             const std::size_t end = characterStart( text, at + kPassageSide );
 
             return std::string( text.substr( begin, end - begin ) );
+        }
+    }
+
+    void DataTools::lookThrough( std::string_view project, const std::function<void( const Searched& )>& look ) const
+    {
+        const Projects held_projects = projects();
+        const auto found = held_projects.find( project );
+
+        if ( found == held_projects.end() )
+            return;
+
+        for ( const Held& held : recordsOf( found->second.root ) )
+        {
+            Searched searched{ .id = held.id, .when = startOf( held.record ) };
+            searched.text = held.record.value( "title", std::string{} ) + "\n" + originalOf( held.record ) + "\n"
+                + withoutEscapes( held.record.value( "summary", nlohmann::json::object() ).dump() );
+
+            if ( held.record.value( "content", nlohmann::json( nullptr ) ).is_string() )
+            {
+                const std::optional<std::string> content = readText( contentFile( found->second.root, held.id ), kLargestSearchedContent );
+
+                searched.whole = content.has_value();
+                searched.text += "\n" + withoutEscapes( content.value_or( std::string{} ) );
+            }
+
+            look( searched );
         }
     }
 

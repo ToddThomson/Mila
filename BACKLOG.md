@@ -223,16 +223,15 @@ and the inference server each answer about an attached image with this model.
 
 `Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md` 2.1 · `Specifications/Dnn/Models/Gemma/Gemma4Modality.md` 5
 
-#### Mila cannot look around the person's workspace, and nothing yet stops what it finds from leaving with a command
+#### Nothing yet stops what Mila finds in the workspace from leaving with a command
 
 `in progress` · `apps` · `agents` · `qwen`
 
-Asked about another project's facts, Mila never finds them, on either model: no tool reaches them.
+Mila searches the person's whole workspace. In a chat that has read from outside, a command with the network could carry out what it finds, and the question about that command cannot show what is sent. So each such search is asked about.
 
-The app now speaks in its own name, before the person's message, and the model reads the rest itself.
 The design is `AssistantWhatTheModelIsTold.md`: each voice keeps its own name, the model starts with the concept of its workspace and finds the rest by one search, and that search stops asking only once a command with the network can no longer carry out what it found.
 
-**Next:** its step 4, one search by words and one way to open what it finds, designed in its section 5. What is built has not run on macOS or Linux.
+**Next:** its step 5, parts 1 to 3 of its section 9, after which the search stops asking. What is built has not run on macOS or Linux.
 
 Gate: with a picture in the message, at most one reply of 300 says that none came, on Qwen 4 35B-A3B and Gemma 4 26B-A4B on the 16 GB card and on Gemma 4 12B on the 12 GB card; a question about the date or the project is answered as well as before; no turn reads the earlier conversation again; and a scripted model that obeys a hostile page sends nothing of another project from a conversation that has read both.
 

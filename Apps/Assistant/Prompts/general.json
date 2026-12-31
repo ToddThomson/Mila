@@ -47,12 +47,12 @@
       "text": "When this turn changed what you understand of a project, record it with note_understanding before you write your reply."
     },
     {
-      "when": "search_chats",
-      "text": "To find what was said in earlier chats, use search_chats, and name the chat it came from."
+      "when": "search_workspace",
+      "text": "To find something in another project or an earlier chat, use search_workspace, and give its project and date."
     },
     {
       "when": "list_records",
-      "text": "To find what a project's files hold, such as mail, calendars and tables, use the records tools."
+      "text": "The records tools read project files, such as mail, calendars and tables."
     },
     {
       "when": "web_search",
@@ -154,19 +154,52 @@
       }
     },
     {
-      "name": "search_chats",
-      "description": "Search the user's earlier chats for what they or you said. Returns the messages holding every one of the words, each with its chat. It does not search files.",
-      "summary": "Looking through your chats for {words}",
+      "name": "search_workspace",
+      "description": "Search the user's workspace: their projects, with the notes, plans and file records in them, and earlier conversations. Without words it lists what is there, newest first. Each result has an id that read_found opens.",
+      "summary": "Looking through your workspace for {words}",
       "parameters": {
         "type": "object",
         "properties": {
           "words": {
             "type": "string",
-            "description": "The few words most likely to be in it, such as a name or a subject."
+            "description": "The few words most likely to be in it, such as a name or a subject. Leave out to list."
+          },
+          "where": {
+            "type": "string",
+            "description": "workspace, for all of it, the default; here, for the project or place the user is in, which never needs their permission; or a project by its name."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "projects",
+              "notes",
+              "plans",
+              "conversation",
+              "records"
+            ],
+            "description": "Only this kind. Leave out for all of them."
+          }
+        }
+      }
+    },
+    {
+      "name": "read_found",
+      "description": "Open one result of search_workspace whole.",
+      "summary": "Reading something Mila found",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Its id, from search_workspace, such as f1."
+          },
+          "part": {
+            "type": "integer",
+            "description": "Which part of a long one, from 1. Default 1."
           }
         },
         "required": [
-          "words"
+          "id"
         ]
       }
     },
@@ -396,7 +429,7 @@
         "properties": {
           "id": {
             "type": "string",
-            "description": "Its id, from list_records or search_records."
+            "description": "Its id, from list_records."
           }
         },
         "required": [
@@ -413,7 +446,7 @@
         "properties": {
           "id": {
             "type": "string",
-            "description": "Its id, from list_records or search_records."
+            "description": "Its id, from list_records."
           },
           "part": {
             "type": "integer",
@@ -422,35 +455,6 @@
         },
         "required": [
           "id"
-        ]
-      }
-    },
-    {
-      "name": "search_records",
-      "description": "Search what the user's files hold, as the records Mila made from them. Returns the records holding every word, with the passage around them.",
-      "summary": "Searching the records for {words}",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "words": {
-            "type": "string",
-            "description": "The few words most likely to be in it, such as a name or a subject."
-          },
-          "scope": {
-            "type": "string",
-            "enum": [
-              "project",
-              "workspace"
-            ],
-            "description": "This project's records, or every project's. Default project."
-          },
-          "limit": {
-            "type": "integer",
-            "description": "How many at most. Default 20."
-          }
-        },
-        "required": [
-          "words"
         ]
       }
     },

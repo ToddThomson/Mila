@@ -83,6 +83,20 @@ namespace Mila::Assistant
         std::filesystem::path file_;
     };
 
+    /// How remember_about_user's answer begins when nothing was kept.
+    export constexpr std::string_view kNothingKept = "Nothing was kept";
+
+    /**
+     * @brief Whether the person removed what a stored remember_about_user call kept (3.2).
+     *
+     * Told by the entry being gone, or being one written later than the call, so it holds for what was removed before this
+     * was asked, and goes on holding when the same is kept again.
+     *
+     * @param call A stored call of a reply's; false for any other tool's, and for one that kept nothing.
+     * @param entries The record's entries as they stand.
+     */
+    export bool rememberedWasRemoved( const nlohmann::json& call, const std::vector<nlohmann::json>& entries );
+
     /**
      * @brief Whether an entry from before entries could wait can be shown to come from the person alone (3.1).
      *

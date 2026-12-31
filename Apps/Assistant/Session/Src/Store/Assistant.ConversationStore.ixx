@@ -37,8 +37,9 @@ namespace Mila::Assistant
 
         std::optional<nlohmann::json> load( const std::string& id ) const;
 
-        /// Every stored conversation whole, in no order, for a search through what they say (AssistantInterface.md 5.2).
-        std::vector<nlohmann::json> loadAll() const;
+        /// Give every stored conversation whole to @p look, one at a time and in no order, for a search through what they say
+        /// (AssistantWhatTheModelIsTold.md 5).
+        void lookThrough( const std::function<void( const nlohmann::json& )>& look ) const;
 
         /**
          * @brief Write a conversation whole, replacing what its id held.
@@ -47,9 +48,14 @@ namespace Mila::Assistant
          */
         void save( const nlohmann::json& conversation ) const;
 
-        /// Names the conversation, keeping who named it, `mila` or `person` (AssistantInterface.md 4.7).
-        /// @return False when no conversation has that id.
-        bool rename( const std::string& id, const std::string& title, std::string_view by ) const;
+        /**
+         * @brief Names the conversation, keeping who named it, `mila` or `person` (AssistantInterface.md 4.7).
+         *
+         * @param marked Whether the name was given with something from outside in the model's conversation
+         *        (AssistantWhatTheModelIsTold.md 5.2). The person's own never is.
+         * @return False when no conversation has that id.
+         */
+        bool rename( const std::string& id, const std::string& title, std::string_view by, bool marked ) const;
 
         /// Whether a stored conversation other than @p except is called @p title, case folded: no two chats share a name.
         bool titleTaken( std::string_view title, std::string_view except ) const;

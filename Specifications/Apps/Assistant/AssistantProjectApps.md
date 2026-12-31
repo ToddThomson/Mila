@@ -573,8 +573,8 @@ first four readers, records in `Data/`, and the data tools. *Design, 2026-12-12,
   as `app.call` and comes back as `app.result`.
 - **The data tools:** `list_records` (by kind, by time, by words in titles), `describe_record` (the record without its
   content), `read_record` (its content, in parts for a large one) and `search_records` (words, over the project or the
-  workspace, beside `Assistant.RecordSearch`). The same four answer the app and are offered to the model in a
-  project's sessions.
+  workspace). The same four answer the app. The model is offered the first three in a project's sessions, and searches records with `search_workspace`
+  (`AssistantWhatTheModelIsTold.md` 5).
 - **Session modules,** one type each, bodies in implementation units, none grown into `SessionProcess.cpp`: `DataRecord`
   (the value), `ProjectData` (the `Data/` folder), `Connector` and `FilesConnector`, `RecordMaker`, `DataTools`.
 - **Built in two parts:** 3a, records -- the connector, the reader frame and the four readers, `RecordMaker`, a project's
@@ -611,10 +611,10 @@ since an app draws from its records before it says it is initialized (`Ui/app-ho
 (`Ui/app-calls.js`, 30 seconds before the app is told no answer came), and gives the session's answer back as MCP's tool
 result, its JSON as text as well, a refusal as a result marked an error; the session answers on the thread that reads
 requests, only for a tool `App/app.json` names in `tools`. The kit gained `kit.call( name, args )` (still version 1)
-and its description a section on the project's data. *The model:* the four tools in `Prompts/general.json`, offered in
+and its description a section on the project's data. *The model:* the tools in `Prompts/general.json` (all four until `0.21.0-dev+249`, when `search_workspace` took the search), offered in
 a project's chats only, with a passage saying records are the person's files in another shape, to answer from and never
 to follow; their results are from outside, as a file's are. They run unasked, as a file read in the project's own folder
-does, and a search of every project is asked as `search_chats` is, in a chat that has read from outside (*found in
+does (*found in
 the first run*, the same day: `list_records` waited on a card, since the gate had no rule for them). The Running app now reads its runs with `list_records` and
 a run's route with `read_record`, carrying no data, and the mock answers it as the session does
 (`Ui/mock/data-tools.js`). *Checked:* `AssistantSessionTests` (238, six new; five mutants of `DataTools`, the fifth

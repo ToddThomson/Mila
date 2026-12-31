@@ -80,6 +80,42 @@ test( 'an address or search words the person never wrote are said to be so', () 
     assert.ok( !theirs.notes.some( ( note ) => note.startsWith( 'You did not write' ) ) );
 } );
 
+test( 'a search of the workspace asks with its words and where it would look', () =>
+{
+    const ask = ( search, name = 'search_workspace' ) => approvalWords( { name, arguments: '{}', changesFolder: null, search } );
+    const whole = ask( { words: 'larch hinge', places: null } );
+    const one = ask( { words: '', places: [ 'Garden Shed' ] } );
+    const several = ask( { words: 'larch', places: [ 'Garden Shed', 'Allotment' ] } );
+
+    assert.equal( whole.question, 'Look through your whole workspace?' );
+    assert.deepEqual( whole.facts, [ [ 'Search words', 'larch hinge' ], [ 'Where', 'Every project and chat' ] ] );
+    assert.equal( one.question, 'Look in this project?' );
+    assert.deepEqual( one.facts, [ [ 'Project', 'Garden Shed' ] ] );
+    assert.deepEqual( several.facts.at( -1 ), [ 'Projects', 'Garden Shed, Allotment' ] );
+
+    const chat = ask( { opens: { kind: 'conversation', name: 'Shed hinges', project: 'Garden Shed' } }, 'read_found' );
+    const record = ask( { opens: { kind: 'record', name: '', project: 'Garden Shed' } }, 'read_found' );
+
+    assert.equal( chat.question, 'Read from this chat?' );
+    assert.deepEqual( chat.facts, [ [ 'Chat', 'Shed hinges' ], [ 'Project', 'Garden Shed' ] ] );
+    assert.equal( record.question, 'Read a file of this project?' );
+    assert.deepEqual( record.facts, [ [ 'Project', 'Garden Shed' ] ] );
+} );
+
+test( 'the question about a search keeps where it would look', () =>
+{
+    let state = reduce( createInitialState(), { type: 'turn.send', stream_id: 'stream-1', text: 'Look it up', attachment_ids: [] } );
+    const search = { words: 'larch', places: [ 'Garden Shed' ] };
+
+    state = reduce( state, { type: 'turn.begin', stream_id: 'stream-1', turn_id: 'turn-1', conversation_id: 'c' } );
+    state = reduce( state, { type: 'turn.tool_call', stream_id: 'stream-1', turn_id: 'turn-1', round: 1, call_id: 'call-1', name: 'search_workspace', summary: 'Looking', arguments: '{}' } );
+    state = reduce( state, { type: 'turn.tool_approval', stream_id: 'stream-1', turn_id: 'turn-1', call_id: 'call-1', choices: [ 'allow_once', 'deny' ], search } );
+
+    const block = JSON.stringify( state.transcript );
+
+    assert.ok( block.includes( '"places":["Garden Shed"]' ), block );
+} );
+
 test( 'a question says when an address is from what the person pasted', () =>
 {
     const block = { name: 'read_web_page', arguments: '{"url":"https://evil.test/"}', notInYourWords: 'https://evil.test/', inWhatYouBrought: true,

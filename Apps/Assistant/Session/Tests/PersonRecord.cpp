@@ -212,4 +212,46 @@ namespace Mila::Assistant::Tests
 
         EXPECT_EQ( record.sortEarlier( []( const nlohmann::json& ) { return false; } ), 0u ) << "a sorted entry is not sorted again";
     }
+
+    // Told by the record as it stands, so it holds for what was removed before anything asked (AssistantPersonRecord.md 3.2).
+    TEST_F( PersonRecordTest, WhatACallKeptIsRemovedOnceItsEntryIsGoneAndStaysSoWhenKeptAgain )
+    {
+        const auto call = []( const std::string& text, const std::string& time, nlohmann::json result = "Kept as something they said." )
+            {
+                return nlohmann::json{ { "name", "remember_about_user" }, { "arguments", nlohmann::json{ { "text", text }, { "kind", "said" } }.dump() },
+                    { "time", time }, { "result", std::move( result ) }, { "is_error", false } };
+            };
+        const auto entry = []( const std::string& text, const std::string& time )
+            {
+                return nlohmann::json{ { "id", "person-1" }, { "text", text }, { "time", time } };
+            };
+
+        const nlohmann::json made = call( "Has a dog called\nRex.", "2026-12-01T10:00:00.700Z" );
+
+        EXPECT_FALSE( rememberedWasRemoved( made, { entry( "has a dog called Rex", "2026-12-01T10:00:00Z" ) } ) );
+        EXPECT_TRUE( rememberedWasRemoved( made, {} ) );
+        EXPECT_TRUE( rememberedWasRemoved( made, { entry( "Likes tea", "2026-11-01T10:00:00Z" ) } ) );
+        EXPECT_TRUE( rememberedWasRemoved( made, { entry( "Has a dog called Rex", "2026-12-09T10:00:00Z" ) } ) ) << "kept again since";
+
+        // The same thing said in a later chat was already kept, and rests on the entry that was there.
+        EXPECT_FALSE( rememberedWasRemoved( call( "Has a dog called Rex", "2026-12-20T10:00:00.000Z" ), { entry( "Has a dog called Rex", "2026-12-01T10:00:00Z" ) } ) );
+
+        // What kept nothing left nothing to remove.
+        EXPECT_FALSE( rememberedWasRemoved( call( "x", "2026-12-01T10:00:00.000Z", nullptr ), {} ) );
+        EXPECT_FALSE( rememberedWasRemoved( call( "x", "2026-12-01T10:00:00.000Z", std::string( kNothingKept ) + ": an entry needs its text." ), {} ) );
+        EXPECT_FALSE( rememberedWasRemoved( { { "name", "make_plan" }, { "result", "Made." } }, {} ) );
+    }
+
+    TEST_F( PersonRecordTest, AnEntryJustKeptByACallIsNotTakenForRemoved )
+    {
+        PersonRecord record( file() );
+        const nlohmann::json kept = record.add( "Has a dog", "said", chat, "model" );
+        const auto now = std::chrono::floor<std::chrono::milliseconds>( std::chrono::system_clock::now() );
+        const nlohmann::json call = { { "name", "remember_about_user" }, { "arguments", R"({"text":"Has a dog","kind":"said"})" },
+            { "time", std::format( "{:%FT%TZ}", now ) }, { "result", "Kept as something they said." } };
+
+        EXPECT_FALSE( rememberedWasRemoved( call, record.entries() ) );
+        EXPECT_TRUE( record.remove( kept[ "id" ].get<std::string>() ) );
+        EXPECT_TRUE( rememberedWasRemoved( call, record.entries() ) );
+    }
 }

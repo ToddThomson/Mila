@@ -68,6 +68,7 @@ namespace Mila::Assistant
         // Only Mila or the person names a chat; until one does it is a new chat (2026-11-29: never the harness
         // or the app).
         conversation_title_ = unnamedTitle( conversation_project_ );
+        conversation_title_marked_ = false;
         conversation_named_ = false;
     }
 
@@ -82,7 +83,8 @@ namespace Mila::Assistant
         }
 
         // The stored chat holds this turn's message already; the rest of the turn is stored when it ends.
-        store_.rename( conversation_id_, name, "mila" );
+        conversation_title_marked_ = !session().exposure().empty();
+        store_.rename( conversation_id_, name, "mila", conversation_title_marked_ );
         conversation_title_ = name;
         conversation_named_ = true;
         conversation_named_by_ = "mila";
@@ -484,7 +486,7 @@ namespace Mila::Assistant
             id = found[ "chat" ][ "id" ].get<std::string>();
         }
 
-        if ( id.empty() || !store_.rename( id, name, "mila" ) )
+        if ( id.empty() || !store_.rename( id, name, "mila", !names_allowed ) )
         {
             return "That chat is not stored, so it was not renamed.";
         }
@@ -494,6 +496,7 @@ namespace Mila::Assistant
             conversation_title_ = name;
             conversation_named_by_ = "mila";
             conversation_named_ = true;
+            conversation_title_marked_ = !names_allowed;
         }
 
         sendConversations();

@@ -92,6 +92,22 @@ namespace Mila::Assistant
         writeStoreFile( MilaFolder::make( root ) / MilaFolder::kPlanName, stored.dump( 2 ) + "\n" );
     }
 
+    bool ProjectPlan::isFromOutside( std::string_view plan_id ) const
+    {
+        return exposed || id != plan_id;
+    }
+
+    std::string ProjectPlan::described( std::string_view project_name, bool in_focus ) const
+    {
+        const std::string_view left = in_focus && steps.unfinished()
+            ? " It says how far the work came and asks for nothing: go on with it when the user wants that. Before you do, mark the step "
+              "you take up in_progress with update_step, and look at what is already there, since work may have stopped partway through it."
+            : "";
+
+        return std::format( "The plan of the project \"{}\", made on {}, has {} of {} steps finished.{}\n{}", project_name,
+            made.substr( 0, 10 ), steps.finishedSteps(), steps.size(), left, steps.words() );
+    }
+
     bool ProjectPlan::remove( const fs::path& root )
     {
         const std::optional<fs::path> file = planFile( root );

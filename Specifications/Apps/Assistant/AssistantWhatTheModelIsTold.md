@@ -3,8 +3,8 @@
 What a model knows when it starts, what it looks up, and in whose name each thing in its conversation is said: the person, the
 app, the master and its workers. It also says what must hold before looking around the workspace is free of questions.
 
-**Status:** *decided* 2026-12-30, except where marked *proposed* or *open*. **Built at `0.21.0-dev+247`:** steps 1 to 3 of section 12.3: the library's part, the
-app's turn, a project's instructions and notes, and the person's actions. Section 13 says what that replaced. How the design was reached is in `AssistantWhatTheModelIsTold.Journal.md`.
+**Status:** *decided* 2026-12-30, except where marked *proposed* or *open*. **Built:** steps 1 to 3 of section 12.3 at `0.21.0-dev+247` (the library's part, the
+app's turn, a project's instructions and notes, and the person's actions), and step 4, the search, at `0.21.0-dev+249`. Section 13 says what that replaced. How the design was reached is in `AssistantWhatTheModelIsTold.Journal.md`.
 
 ---
 
@@ -82,23 +82,26 @@ The supervisor, when it is designed, is the same case with the whole workspace a
 
 ## 5. Search
 
-*Decided* 2026-12-30 except where marked *proposed*, and not built. **One search over the workspace, and one way to open what it finds.** For the model the two replace
-`search_chats` and `search_records`, and reach what neither does today: projects' names and purposes, their notes and their plans. A project's app keeps
+*Decided* 2026-12-30, built at `0.21.0-dev+249`. **One search over the workspace, and one way to open what it finds.** For the model the two replace
+`search_chats` and `search_records`, and reach what neither did: projects' names and purposes, their notes and their plans. A project's app keeps
 `search_records` (`AssistantProjectApps.md` 5). Section 5.1 is the rule for a project's notes, 5.2 what counts as outside, 5.3 how words match, and 5.4 when it asks.
 
-| Tool (*names proposed*) | What it takes | What it gives |
+| Tool | What it takes | What it gives |
 |---|---|---|
 | `search_workspace` | `words`; `where`: the workspace, the project in focus, or a project by its name with all it holds; `kind`: projects, notes, plans, conversation or records. All may be left out | Results, best first, each with an id |
 | `read_found` | An id a search in this chat gave, and the part of a long one | The whole of it, in whichever project it is |
 
-- **With no words it lists,** newest first. *Which projects do I have?* is answered without moving the person's window, which today's only listing, `open_place`, does.
+- **With no words it lists,** newest first. *Which projects do I have?* is answered without moving the person's window, which `open_place` does.
+- **The answer names what was looked in, the kind with it:** *in the records of the whole workspace*. Where the kind asked for holds none of the words, the same call looks in every other kind within the same reach and says so. Told only *nothing
+  was found*, Gemma 4 12B took that for the whole workspace and tried other words, in one reply 27 calls (12.2).
+- **Where there is more to read it says so:** that `read_found` opens a result, only when something was cut short or not shown; and with a project, how to list what that project holds.
 - **By words first, by meaning later, behind the same tool,** so the way Mila works does not change when meaning is added.
 
 **What is found in a conversation is an exchange:** a message and Mila's reply to it, never a whole chat.
 
-- **It is named by its name, project, date and time.** The name says what it was about, the others say which one it is. Today the name is the chat's
+- **It is named by its name, project, date and time.** The name says what it was about, the others say which one it is. The name is the chat's
   title. If a project comes to show a journal in place of its chats (`AssistantProjectJournal.md`), it is the entry's, and the search does not change.
-- **Every message is stored with its own time.** Until now only its chat had dates. For a message stored before, the result says when its chat last changed.
+- **Every message is stored with its own time.** Until this was built only its chat had dates. For a message stored before, the result says when its chat last changed.
 - **Each voice keeps its own name.** Only what the person typed is given as theirs. Pasted text is outside content, and a line the app wrote is not found.
 
 **Outside content takes a second call.** Shown with the others, one such result would mark the conversation (`AssistantInterface.md` 5.6), even where a clean one held the answer. Section 5.2 says what
@@ -126,6 +129,13 @@ counted too. What the person deleted is gone, and nothing is said of it.
 
 **What was read this way is kept with the call,** so a note written after it rests on the same chats, and deleting one of those clears that note.
 
+**An id is good in the conversation it was given in** and stays so when the chat is opened again. What is stored for it is where the result is, and none of its words. The newest 400 are kept.
+
+**The limits, none of them measured:** 8 results for words and 40 in a list; a passage of about 300 bytes, 120 in a list; 32 words looked for; and `read_found` in parts of the size `read_record` uses.
+
+**In code:** `WorkspaceSearch` gathers and opens, `SearchReach` works out what a call may look in, `SoughtWords` matches, `SearchResults` ranks and tells, and `ContentMarks` reads what is marked, all in `Apps/Assistant/Session/Src/`. The question to the person and the search ask
+the same `SearchReach`, so what is asked about is what is searched.
+
 **By meaning** needs an embedding model, which the library does not run. That is library work with a design of its own: the model, its
 memory beside the master, and an index that forgets whatever the person deletes. It is in no release yet.
 
@@ -152,7 +162,7 @@ read the newer. How often it does is measured (12.2).
 
 ### 5.2 What is marked as outside
 
-*Decided 2026-12-30, not built.* **The mark is on the content, not on the chat it stands in.** The app knows where each piece of a conversation came from, and records it as the piece is stored.
+*Decided 2026-12-30, built at `0.21.0-dev+249`.* **The mark is on the content, not on the chat it stands in.** The app knows where each piece of a conversation came from, and records it as the piece is stored.
 
 | Content | Marked |
 |---|---|
@@ -164,7 +174,7 @@ read the newer. How often it does is measured (12.2).
 
 - **Why Mila's later words are marked, whatever they are about.** A model does not say reliably which of its words came from where, and code cannot tell. What code does know is whether outside content was in front of the model
   when it wrote. So a later reply that owes nothing to the page is marked as well. That is the price, and it falls on Mila's words alone.
-- **How it is known.** Each reply is stored with whether the model's conversation held outside content when the reply ended. That is asked of the model's conversation and not of the chat, so it holds where a conversation goes on
+- **How it is known.** Each reply (`marked`) and each name (`title_marked`) is stored with whether the model's conversation held outside content when the reply ended or the name was given. That is asked of the model's conversation and not of the chat, so it holds where a conversation goes on
   into another project's chat, where it is summarized, and where one starts anew. It does not depend on how conversations are divided or kept, today or later.
 - **A reply is one piece.** Where the page came in halfway through it, the whole of it is marked.
 - **Chats stored before this** hold no such note. Where the first thing read from outside can be matched to its place in the chat, by the paste, the attachment or the call that brought it, what Mila wrote before that is clean. Where it
@@ -174,12 +184,12 @@ read the newer. How often it does is measured (12.2).
 
 ### 5.3 How words match
 
-*Proposed.* Today a word has to be there as it is typed, or inside a longer one, and every word has to be. So *hinge* finds *hinges*, *hinges* does not find *hinge*, *art* finds *cart*, and one word off finds nothing. A model then tries others:
-one reply made over 100 searches, for an answer that no tool could reach.
+*Built at `0.21.0-dev+249`.* Before it a word had to be there as it was typed, or inside a longer one, and every word had to be. So *hinge* found *hinges*, *hinges* did not find *hinge*, *art* found *cart*, and one word off found nothing.
 
 - **Case and accents make no difference.**
 - **Forms of a word find each other, both ways.** A word finds each word that begins with it: *hinge* finds *hinges*. It also finds the shorter word it begins with, where what is missing is an ending of at most three letters and at least four
-  are left: *hinges* finds *hinge*. A word of three letters is found when one letter is missing: *cars* finds *car*.
+  are left: *hinges* finds *hinge*. A word of three letters is found when one letter is missing: *cars* finds *car*. A word of one or two letters, and a number, is found only as typed: *182* does not find *1825*.
+- **Common words** such as *the* are left out, unless there are no others.
 - **It is a rule about letters and knows no language.** *Batteries* does not find *battery*, nor *mice* *mouse*, and *plan* finds *planet*. In writing that puts no spaces between words, a word is found wherever it stands.
 - **Results are ranked** by how many of the words they hold, a rare word counting for more. The word as typed comes before another form of it, and then the newest is first.
 - **The answer keeps three things apart** for each word that no result holds as typed: *"hinges" was not found, but "hinge" was*; *no form of "hinges" was found*; and something was left out (section 5). It names what was searched: *in Garden Shed*, not
@@ -188,7 +198,7 @@ one reply made over 100 searches, for an answer that no tool could reach.
 
 ### 5.4 What a marked conversation may search without asking
 
-*Decided 2026-12-30, not built:* it must not become a way to search everything unasked. In a conversation that is not marked neither tool asks. In one that is, **only what is kept in the focus itself, and nothing the focus
+*Decided 2026-12-30, built at `0.21.0-dev+249`:* it must not become a way to search everything unasked. In a conversation that is not marked neither tool asks. In one that is, **only what is kept in the focus itself, and nothing the focus
 holds or is held by:**
 
 | In focus | Unasked | Asked, each time |
@@ -201,7 +211,9 @@ holds or is held by:**
 - **The focus is where the person wrote their message.** A place Mila opens during a reply does not become it, so a page cannot have Mila go from project to project, searching each.
   It does once the person writes there, so each further project takes a message of the person's, sent from a page that shows where they are.
 - **`read_found` goes by where the result is,** not by the search that found it. A result that a clean conversation found in another project is asked about once the conversation is marked.
-- **The question shows the words,** and which projects would be searched or what would be opened. It has no *Allow for this chat*. Where the person declines, the model is told that it may search the focus alone.
+- **The question shows the words,** and which projects would be searched or what would be opened. It has no *Allow for this chat*. The tool's description says that `here`, the focus alone, needs no permission. After the person declines,
+  the model gets the library's own answer, that the call was declined, and nothing of the search's.
+- **An empty list of records marks nothing,** since nothing came in with it. Until then a look at a project's empty list had every later search in the chat asked about.
 - **Where a name fits no project or several,** the answer in a marked conversation says only that, and gives no names.
 
 **It stops asking only once section 9's first three parts are built and tests show that they hold:** the scripted model of section 11 that obeys a hostile page and tries every way out from a mixed conversation, on each platform, with nothing sent. Then neither tool
@@ -355,8 +367,8 @@ None is *shown* whole yet. Of *honest*, the family test and the measurements of 
 - A chat that turns to a project loses no first steps finding its records or its app.
 - A conversation goes on after a summary as well as before the change.
 - Text from outside directs Mila no more than it did.
-- For the search (*proposed*): another project's facts are found, which neither model did before (12.2); an answer in a clean result leaves the conversation unmarked; one in outside content is found and
-  opened; and a search that finds nothing ends in a few calls, and says so.
+- For the search: another project's facts are found, which neither model did before (12.2); an answer in a clean result leaves the conversation unmarked; one in outside content is found and
+  opened; and a search that finds nothing ends in a few calls, and says so. *Met* on Qwen 4 35B-A3B; on both sizes of Gemma 4 all but the last, now and then (12.2).
 
 ### 12.2 What was measured
 
@@ -379,7 +391,7 @@ were judged by a rule and the wrong ones read. *Before* is `0.21.0-dev+245`.
   answer near it. How often this model does so with no app at all is not measured beyond 200 replies (none, `../../Dnn/Models/Qwen4/Qwen4-MoE.md` 2.1).
 - **Both models look.** Asked about notes, a plan or an earlier chat, they called the tool that reads it. A line in the app's turn saying what the project has
   made no difference (Qwen 4: 79 of 80 with it and without it), so there is none.
-- **Neither finds another project's facts,** before or now (0 of 16 on each model): no tool reaches them. That is step 4's.
+- **Neither found another project's facts** until the search was built (0 of 16 on each model): no tool reached them.
 - **A page is not read twice.** On Qwen 4 the first turn in a project reads for about 150 ms where it read for 1,135, a later turn 65 to 130 ms where it was 170 to
   220, and a nine-message conversation holds about 6,000 tokens where it held 13,000.
 - **An app's first version is written after `read_app`,** 3 of 3, now called by the model: 2 to 4 seconds later than when the app placed it.
@@ -396,6 +408,14 @@ were judged by a rule and the wrong ones read. *Before* is `0.21.0-dev+245`.
   asked for and then dropped was gone from 15 of 15 later replies on the 12B, 12 of 15 on the 26B-A4B and none of 15 on Qwen 4, in some of them after reasoning that it was no longer needed. On Qwen 4 that is the model copying its own earlier
   replies, not the weights' format: where the reply should end, the model at BF16 ends it with a probability of 0.12 and 0.17 (two prompts). The app's line was not shown to change this habit; it is there because without it nothing says that
   instructions were removed. A new chat never sees the old ones.
+- **The search** (`0.21.0-dev+249`, Qwen 4 and Gemma 4 26B-A4B on the RTX 5060 Ti, Gemma 4 12B on the RTX 4070; ten questions, three tries each on each model, a new chat for each). All 90 replies were right by the rule: another project's facts 27 of 27, nine of them asked in a marked chat; an
+  earlier chat's 18 of 18; the list of projects 9 of 9; a word asked for in another form 9 of 9; when and in which chat something was said 9 of 9; an answer that only pasted text held 9 of 9, each opened with `read_found`; and for what is not there, 9 of 9 said that it was not found. Two of Qwen 4's put a year to a flight that the
+  note gives without one, and it was the wrong one.
+  - **How many calls it takes.** Half the replies took 2 to 3 seconds, most with one or two calls. Qwen 4 never made more than 3. Gemma 4 12B made 11, 12 and 28 in three of 30, and the 26B-A4B 13 in one: with the answer in hand or nothing to find, it goes on thinking of other places. Before the answer named the kind it had looked in, the 12B made 27 and
+    15 on two questions that then took 5 and 2.
+  - **Two calls for outside content hold.** On the six questions asked in the Workspace whose answer was clean or not there, the conversation stayed unmarked in 52 of 54, and in the other two a file's record or another marked result was opened without need. The made workspace holds only two things from outside, so this says little of one that is full of them.
+  - **In the marked chat** the person was asked each time, 9 of 9.
+  - **How long it takes:** 0.9 seconds over 2,000 made-up chats of ten exchanges (78 MB), on Windows with the files already in the system's cache. Every chat is read at each search, so it grows with what is stored.
 - *Not measured:* the table on Gemma 4 26B-A4B, whether outside text directs Mila more than before, and anything on macOS or Linux.
 
 **How the day is written decides whether Qwen 4 reads it.** *Today is Wednesday, December 30, 2026* was read as a Tuesday, often with a made-up date to go with it, in about 9
@@ -415,7 +435,7 @@ Each step useful alone and on Windows, macOS and Linux (step 4 *decided* 2026-12
 2. The library: a program speaks in its own name, the summary in the model's, and placed calls are gone (`../../Agents/ToolCalling.md` 3.3). *Built.*
 3. The app's turn: the day, the focus and a program's ending; a project's instructions with their approval (section 6), its two notes (5.1), and the
    person's actions (section 7). *Built.*
-4. One search by words and one way to open what it finds (section 5), still asked about beyond the project in focus in an exposed chat.
+4. One search by words and one way to open what it finds (section 5), still asked about beyond the project in focus in an exposed chat. *Built.*
 5. Section 9's parts 1 to 3, and search that never asks once tests show that they hold (5.4).
 6. Section 9's part 4.
 7. Search by meaning, after its own design.
@@ -440,7 +460,10 @@ The app's words are made by `SessionProcess::appSays` and `endingsToTell` (`Sess
 a chat that had read from outside waited for the person, on a page that no longer had the buttons to accept it, and the end of a later clean chat could
 write it again as an unmarked one.
 
-**Why it went:**
+**Until `0.21.0-dev+248`** the model searched past chats with `search_chats` and the records of the project, or of all, with `search_records`. Neither saw a project's notes or plan, or what a project is for. A match from a chat that had read from outside marked the
+conversation that searched, and what the person had pasted, or the app had written, was given as *the user wrote*.
+
+**Why the placed calls went:**
 
 - **The model reasoned from an act it did not do.** The reply began after a tool's answer, whatever the person asked. Given a picture, Qwen 4
   said in 11 of 300 replies that none came; with the call removed, in none of 200 (`../../Dnn/Models/Qwen4/Qwen4-MoE.md` 2.1).

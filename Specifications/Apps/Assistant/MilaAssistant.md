@@ -502,7 +502,7 @@ hook for asking the person these messages carry, with the app's own rules before
       step, one changed on disk since, each opening in the file view.
   18. Going somewhere by asking (`Apps/Assistant/AssistantInterface.md` phase 5): scenario 16's workspace, where *Open the
       calculator project* opens it and *show my projects* opens them through `open_place`, and a question about what an
-      earlier chat said is answered through `search_chats`, naming the chat.
+      earlier chat said is answered through `search_workspace`, naming the chat.
   19. Mila proposes a project (`Apps/Assistant/AssistantInterface.md` 5.4): scenario 16's workspace, where loading CSV files
       into DuckDB has Mila ask in words whether to make a project of it.
   20. What Mila understands (`Apps/Assistant/AssistantInterface.md` phase 7): scenario 16's workspace, Kyoto in November with a

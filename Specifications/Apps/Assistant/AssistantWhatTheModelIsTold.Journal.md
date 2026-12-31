@@ -77,3 +77,12 @@ The search was first designed on a chat's mark: once a page had been read, every
 anywhere in front of the model can steer its next call. For what is stored it says something untrue. The app knows what came from where, piece by piece, and only the pieces that came from outside, and what Mila wrote with them in view, need the mark.
 
 Putting it there also took away a question that had seemed to belong to the journal, how the mark would live in a conversation that never ends. A piece that carries its own origin does not care how conversations are divided.
+
+## 2026-12-30: the search, and an answer that was not quite true
+
+The search was built as it had been designed, and found on the first evening what no model had found before: the wood for the shed, asked from the workspace; a flight, asked from another project. Then one small model made twenty-seven calls for a flight. Every one was sensible. It had asked for
+records, been told that nothing was found *in the whole workspace*, believed it, and gone through the other words it could think of. Only records had been looked in. The sentence was ours, and it was wrong in the way this design had promised not to be.
+
+So the answer says what it looked in, and where the kind asked for holds nothing the same call looks in the rest. The same questions then took five calls and two. The lesson about dates had come round again: a model does what the words in front of it say, and when it wanders the words are the first place to look.
+
+Two smaller ones came with it. Every answer had ended by saying that a result can be opened whole, so models opened what they had just been shown whole. And looking at a project's empty list of records marked the chat as having read from outside, after which each search was a question to the person, over nothing at all.

@@ -48,9 +48,10 @@ namespace Mila::Assistant
             return std::nullopt;
         }
 
-        if ( call.name == WorkspaceTools::kSearchChatsName && !call.exposed )
+        // A page could otherwise have Mila look through everything the person has, for a later call to carry out.
+        if ( call.name == WorkspaceTools::kSearchWorkspaceName || call.name == WorkspaceTools::kReadFoundName )
         {
-            return UnaskedRule::SearchOfChats;
+            return !call.exposed || !call.beyond_focus ? std::optional( UnaskedRule::SearchOfWorkspace ) : std::nullopt;
         }
 
         if ( call.name == WorkspaceTools::kWhereAndWhenName )
@@ -79,18 +80,11 @@ namespace Mila::Assistant
             }
         }
 
-        // A project's records are its files in another shape (AssistantProjectApps.md 5); a search of every project's is
-        // asked as search_chats is.
-        if ( DataTools::isDataTool( call.name ) && call.in_project )
+        // A project's records are its files in another shape (AssistantProjectApps.md 5). Only its app searches them by a tool of
+        // their own, which can look through every project's.
+        if ( DataTools::isDataTool( call.name ) && call.name != DataTools::kSearchName && call.in_project )
         {
-            const nlohmann::json given = nlohmann::json::parse( call.arguments.begin(), call.arguments.end(), nullptr, false );
-            const bool across_workspace = call.name == DataTools::kSearchName && given.is_object()
-                && given.value( "scope", nlohmann::json( nullptr ) ) == "workspace";
-
-            if ( !across_workspace || !call.exposed )
-            {
-                return UnaskedRule::ProjectRecords;
-            }
+            return UnaskedRule::ProjectRecords;
         }
 
         if ( call.commands_allowed && call.isOfflineProjectCommand() )

@@ -1,6 +1,6 @@
 // Scenario 18: going somewhere, and finding things, by asking (AssistantInterface.md 5.2). Scenario 16's workspace.
 // Asked to open the calculator project, Mila calls open_place and the pane goes there; asked for all projects, it
-// opens them and says which waits on the person; asked what an earlier chat said, it calls search_chats and answers
+// opens them and says which waits on the person; asked what an earlier chat said, it calls search_workspace and answers
 // from the passage it found, naming the chat.
 
 import { projectsWorkspace } from './scenario-projects.js';
@@ -15,13 +15,14 @@ const routes = [
     {
         heard: /\bfind\b|\bsaid\b|\bdecide|\bremember|\bearlier\b/i,
         thought: 'They are asking what an earlier chat said about Fushimi Inari, so I should look through their chats.',
-        name: 'search_chats',
-        summary: 'Looking through your chats for Fushimi Inari',
+        name: 'search_workspace',
+        summary: 'Looking through your workspace for Fushimi Inari',
         arguments: { words: 'Fushimi Inari' },
         went: null,
-        result: '1 message in the user\'s other chats holding fushimi inari, the most recently changed chat first:\n'
-            + '1. In the chat "Plan a three-day trip to Kyoto", in the project Kyoto in November, Mila replied: '
-            + '"...**Day 3: Fushimi Inari.** Start before eight; the upper trail is quiet and the maples are at their peak."',
+        result: '1 result for "Fushimi Inari" in the whole workspace, the best first:\n'
+            + 'f1. Conversation "Plan a three-day trip to Kyoto", in the project "Kyoto in November", 2026-11-14 09:20: '
+            + 'Mila replied: "...**Day 3: Fushimi Inari.** Start before eight; the upper trail is quiet and the maples are at their peak."\n'
+            + 'read_found opens one whole, by its id.',
         answer: 'In **Plan a three-day trip to Kyoto** I put Fushimi Inari on day 3, starting before eight, when the upper '
             + 'trail is quiet. No other chat mentions it.'
     },

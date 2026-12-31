@@ -134,7 +134,7 @@ namespace Mila::Tests::Apps::Assistant
         // Every tool the prompt speaks of is one it has.
         const std::string whole = prompt.systemPromptFor( all );
 
-        for ( const std::string_view named : { "where_and_when", "make_project", "request_folder", "note_understanding", "search_chats",
+        for ( const std::string_view named : { "where_and_when", "make_project", "request_folder", "note_understanding", "search_workspace",
             "remember_about_user" } )
         {
             EXPECT_TRUE( all.contains( named ) ) << named;

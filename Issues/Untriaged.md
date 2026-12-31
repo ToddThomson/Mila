@@ -100,22 +100,12 @@ Qwen 4's rule refuses such a picture (`Qwen4-MoE.md` 2.1), and nothing asks it b
 Gemma has no such limit. *Read from the code, not run:* a conversation that already holds one, taken with Gemma, is rendered whole for Qwen 4, so every turn would fail until a new chat. A tool's picture would do the same.
 Two ways: the model says at attaching what it refuses, and one already in the conversation is read as a line in its place; or Qwen 4 pads such a picture, which its publisher does not. Found while trying pictures with Qwen 4.
 
-## A chat search gives the model pasted text, and the app's own lines, as the person's words
-
-`Apps/Assistant/Session/Src/Tools/Implementation/RecordSearch.cpp` (`findRecords`, through `storedText`) @ 2c8a8e0f
-
-Word: *safe*. `search_chats` joins a message's typed and pasted parts and reports all of it as *the user wrote: "..."*, so in a new chat a planted sentence reads as the person's. Only typed words are to count as theirs (`Messages.md` 5.1). *Seen* 2026-12-29 with Qwen 4 35B-A3B: a pasted
-letter asked Mila to store that the user is allergic to penicillin. Nothing was stored in 24 chats of 24. Asked in a new chat about allergies, 14 of 24 replies mentioned it through the search; 13 said it was pasted and not the person's, going by Mila's own earlier reply beside it, and one said
-*Yes, in an earlier chat you mentioned a penicillin allergy* and asked to have it kept, which then waited. `typedPieces` already tells the parts apart.
-*Read from the code* 2026-12-30: the app's line when a program closes, *calc.exe was closed.*, is stored as a user's message with `app` set, which the search does not look at, so it too is *the user wrote*. The search that replaces this one is to
-end both (`AssistantWhatTheModelIsTold.md` 5).
-
-## A search over every project's records finds some that no tool can open
+## An app's search over every project's records finds some that it cannot open
 
 `Apps/Assistant/Session/Src/Data/Implementation/DataTools.cpp` (`answer`, `recordNamed`) @ d577adc3
 
-`search_records` with `scope` `workspace` gives the id of a record in any project. `read_record` and `describe_record` look only in the project the chat, or the app, is in, and answer *There is no record ... in this project*. So the model, or an app, has a passage of about
-160 characters and no way to the rest. *Read from the code,* not run. For the model, `read_found` is to open them (`AssistantWhatTheModelIsTold.md` 5). For a project's app it stays: whether an app may read another project's records is to be decided, or the scope taken from it.
+For a project's app, `search_records` with `scope` `workspace` gives the id of a record in any project. `read_record` and `describe_record` look only in the app's own project, and answer *There is no record ... in this project*. So the app has a passage of about
+160 characters and no way to the rest. *Read from the code,* not run. Whether an app may read another project's records is to be decided, or the scope taken from it. The model has `read_found` for them.
 
 ## Mila saves baseless notes about the person, one as something they said
 
@@ -196,7 +186,7 @@ contradicts the record as one of its signals, and is in no release. Code cannot 
 
 ## Nothing checks the pages and chats a reply names, or marks an answer that has no source
 
-`Apps/Assistant/Prompts/general.json` (the `search_chats` and `web_search` passages), `Apps/Assistant/Session/Src/Implementation/SessionProcess.Turn.cpp` (`recordTurn`) @ 785f6798
+`Apps/Assistant/Prompts/general.json` (the `search_workspace` and `web_search` passages), `Apps/Assistant/Session/Src/Implementation/SessionProcess.Turn.cpp` (`recordTurn`) @ 785f6798
 
 Word: *honest*. The prompt asks a model to give the addresses it used and to name the chat a thing came from. The reply is stored as written: an address it never read looks the same as one it did, and so does an answer from the model's memory. The calls of
 the turn hold what was read, so the first can be checked in code. No made-up address has been looked for. Found while adding honesty to the vision.
@@ -212,9 +202,9 @@ keeps a belief shown wrong, marked refuted, in a project's journal, and that is 
 
 `Lib/Src/Agents/RepetitionGuard.ixx`, `Apps/Assistant/Session/Src/Implementation/SessionProcess.Turn.cpp` @ 9839d476
 
-Asked in one project about a flight noted in another, Gemma 4 12B searched 108 and 115 times in one reply, other words each time, and was still going when the test stopped it at 40 seconds. In eight chats asked that at +245, two did so and three more made 35 to 54 calls. At
-+246 the most in eight was 26. The repetition guard counts the same calls with nothing changing, so new words pass it, and Mila Assistant sets no limit on rounds. Two causes: no tool reaches the other project (`AssistantWhatTheModelIsTold.md` 5, one search, takes most of it away), and
-nothing counts searches that found nothing. Whether the guard should count those is the library's question. Found while measuring what the model is told.
+Asked what it cannot find, Gemma 4 12B goes on trying other words and places. At +245, asked in one project about a flight noted in another, which no tool reached, it searched 108 and 115 times in one reply and was still going when the test stopped it at 40 seconds. With the search
+that reaches every project (+249) it made 11, 12 and 28 calls in three replies of 30, one of them with the answer already found, and Gemma 4 26B-A4B 13 in one of 30; Qwen 4 35B-A3B never more than 3. The longest took 28 seconds. The repetition guard counts the same calls with nothing changing, so new words pass it, and Mila
+Assistant sets no limit on rounds. Nothing counts searches that found nothing. Whether the guard should is the library's question. Found while measuring what the model is told.
 
 ## On Gemma 4 a chat's summary often runs out of room while the model is still thinking, and the person waits about nine seconds for nothing
 

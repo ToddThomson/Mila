@@ -33,7 +33,6 @@ import Assistant.Places;
 import Assistant.PromptFile;
 import Assistant.ProgramSetup;
 import Assistant.PromptTool;
-import Assistant.RecordSearch;
 import Assistant.ResidentAgent;
 import Assistant.RoundRecord;
 import Assistant.AttachedPictures;
@@ -45,7 +44,9 @@ import Assistant.Settings;
 import Assistant.SettingsFile;
 import Assistant.SetupSteps;
 import Assistant.TaskPlan;
+import Assistant.SearchedFrom;
 import Assistant.WebSearch;
+import Assistant.WorkspaceSearch;
 import Assistant.WorkspaceTools;
 
 import Mila;
@@ -755,8 +756,14 @@ namespace Mila::Assistant
         /// The places open_place's words name, from the store as it stands.
         nlohmann::json placesFor( const std::string& arguments ) const;
 
-        /// search_chats' work over every other stored chat; from outside when a match is from a chat that read from outside.
-        Mila::Agents::ToolResult findRecordsIn( const std::string& arguments ) const;
+        /// What of this chat decides what search_workspace and read_found reach.
+        SearchedFrom searchedFrom() const;
+
+        /// Run one of the two, and store with its call what a note written later rests on.
+        Mila::Agents::ToolResult searchWorkspace( std::string_view tool, const std::string& arguments );
+
+        /// The call's line in the chat: what is looked for, or what is opened by name. Empty for any other tool.
+        std::string searchLine( std::string_view tool, std::string_view arguments ) const;
 
         /// The prompt's passages and its tools, from the next response on; the model and conversation stay.
         void usePrompt( const std::filesystem::path& path );
@@ -1308,6 +1315,9 @@ namespace Mila::Assistant
         // Who named it, `mila` or `person`, shown beside its title; empty for one stored before it was kept.
         std::string conversation_named_by_;
 
+        // Whether its name was given with something from outside in the model's conversation (AssistantWhatTheModelIsTold.md 5.2).
+        bool conversation_title_marked_{ false };
+
         // The person allowed commands with no network in the project's own folder for the rest of this chat. The gate
         // keeps no such answer for run_command, which can reach the network, so the session keeps it.
         bool commands_allowed_for_chat_ = false;
@@ -1409,6 +1419,9 @@ namespace Mila::Assistant
 
         // The project's data tools: an app's calls answered on the reading thread, the model's on the reply's (5).
         DataTools data_tools_{ [this]( std::string_view type, nlohmann::ordered_json fields ) { send( type, std::move( fields ) ); } };
+
+        // What search_workspace finds, and the ids it gave in the model's conversation (AssistantWhatTheModelIsTold.md 5).
+        WorkspaceSearch workspace_search_{ store_, projects_, data_tools_, person_record_ };
 
         // Each change Mila makes to a project's files, kept as a version of the project (AssistantProjects.md 3.1).
         ChangeRecorder change_recorder_{ [this]( std::string text )

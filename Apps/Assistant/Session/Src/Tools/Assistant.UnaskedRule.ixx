@@ -19,8 +19,9 @@ namespace Mila::Assistant
         /// A project's work asked for the project's own folder, which the person agreed to with the project.
         ProjectFolder,
 
-        /// Past chats searched in a chat that has read nothing from outside.
-        SearchOfChats,
+        /// The workspace searched, or something found in it opened, in a chat that has read nothing from outside, or in the
+        /// place in focus alone (AssistantWhatTheModelIsTold.md 5.4).
+        SearchOfWorkspace,
 
         /// The date, the time and where the person is.
         WhereAndWhen,
@@ -31,7 +32,7 @@ namespace Mila::Assistant
         /// A file read in the project's own folder, or written there at *Read and change*.
         ProjectFile,
 
-        /// The project's own records, or every project's in a chat that has read nothing from outside.
+        /// The records of the project in focus.
         ProjectRecords,
 
         /// A command with no network in the project's own folder, once the person allowed them for this chat.

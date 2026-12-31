@@ -855,6 +855,31 @@ export function approvalWords( block )
         notes.push( 'These words go to your search provider.' );
     }
 
+    if ( block.name === 'search_workspace' && block.search )
+    {
+        const places = block.search.places;
+
+        question = places === null ? 'Look through your whole workspace?' : places.length === 1 ? 'Look in this project?' : 'Look in these projects?';
+
+        if ( block.search.words )
+            facts.push( [ 'Search words', block.search.words ] );
+
+        facts.push( places === null ? [ 'Where', 'Every project and chat' ] : [ places.length === 1 ? 'Project' : 'Projects', places.join( ', ' ) ] );
+    }
+
+    if ( block.name === 'read_found' && block.search?.opens )
+    {
+        const opens = block.search.opens;
+
+        question = foundQuestions[ opens.kind ] ?? question;
+
+        if ( opens.kind === 'conversation' )
+            facts.push( [ 'Chat', opens.name ] );
+
+        if ( opens.project )
+            facts.push( [ 'Project', opens.project ] );
+    }
+
     if ( block.name === 'run_command' && given.network === true )
         notes.push( 'With internet access, this command can send anything in the folder to any address.' );
 
@@ -896,6 +921,14 @@ export function approvalWords( block )
 
     return { question, facts, notes };
 }
+
+const foundQuestions = {
+    project: 'Look at this project?',
+    notes: 'Read what Mila understands of this project?',
+    plan: 'Read the plan of this project?',
+    conversation: 'Read from this chat?',
+    record: 'Read a file of this project?'
+};
 
 const toolWords = {
     list_folder: 'Listing folders',

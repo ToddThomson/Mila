@@ -12,6 +12,7 @@ import Assistant.SessionProcessDetail;
 import Assistant.ChatNaming;
 import Assistant.CommandShell;
 import Assistant.CommandTool;
+import Assistant.ContentMarks;
 import Assistant.ConversationStore;
 import Assistant.ConversationSummary;
 import Assistant.Creations;
@@ -91,6 +92,7 @@ namespace Mila::Assistant
             { "title", conversation_title_ },
             { "named", conversation_named_ },
             { "named_by", conversation_named_by_.empty() ? nlohmann::json( nullptr ) : nlohmann::json( conversation_named_by_ ) },
+            { "title_marked", conversation_title_marked_ },
             { "ended", conversation_ended_.empty() ? nlohmann::json( nullptr ) : nlohmann::json( conversation_ended_ ) },
             { "model", model_.name() },
             { "folder", conversationFolder() },
@@ -108,6 +110,8 @@ namespace Mila::Assistant
             { "project_sessions", conversation_project_sessions_ },
             // The last entry of each project's journal the model was told of, the Workspace's under an empty name.
             { "actions_told", actions_told_ },
+            // The results search_workspace gave the model an id for, by where each is.
+            { "found", workspace_search_.found() },
             { "exposure", exposureToJson( session().exposure() ) },
             { "turns", std::move( turns ) } };
 
@@ -134,6 +138,7 @@ namespace Mila::Assistant
         conversation_title_.clear();
         conversation_named_ = true;
         conversation_named_by_.clear();
+        conversation_title_marked_ = false;
         forgetWhatWasSaid();
         plan_ = {};
         conversation_plan_ = nullptr;
@@ -222,6 +227,7 @@ namespace Mila::Assistant
         commands_allowed_for_chat_ = false;
 
         conversation_title_ = unnamedTitle( context );
+        conversation_title_marked_ = false;
         conversation_named_ = false;
 
         Mila::Logging::Logger::info( std::format( "the chat went on as {} in {}", conversation_id_,
@@ -545,6 +551,7 @@ namespace Mila::Assistant
         place_said_.clear();
         actions_told_.clear();
         actions_told_before_.clear();
+        workspace_search_.forgetFound();
     }
 
     void SessionProcess::forgetWhatDidNotJoin()
@@ -878,7 +885,10 @@ namespace Mila::Assistant
             }
         }
 
+        workspace_search_.restoreFound( conversation->value( "found", nlohmann::json( nullptr ) ) );
+
         conversation_id_ = id;
+        conversation_title_marked_ = nameIsMarked( *conversation );
         conversation_title_ = conversation->value( "title", std::string{} );
         conversation_named_ = conversation->value( "named", true );
         conversation_created_ = conversation->value( "created", std::string{} );
@@ -977,10 +987,11 @@ namespace Mila::Assistant
         }
 
         // The person's name for the open chat stands: Mila names only a chat that has none (AssistantInterface.md 4.7).
-        if ( store_.rename( id, title, "person" ) && id == conversation_id_ )
+        if ( store_.rename( id, title, "person", false ) && id == conversation_id_ )
         {
             conversation_title_ = title;
             conversation_named_by_ = "person";
+            conversation_title_marked_ = false;
             conversation_named_ = true;
         }
 

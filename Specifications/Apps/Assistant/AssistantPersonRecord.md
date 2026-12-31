@@ -79,13 +79,17 @@ before the rule, sorted as above; a chat deleted with each answer.
 
 ### 3.2 What removing an entry does
 
-*Decided 2026-12-30, not built.* **What is removed is not found again.** It holds for an entry that waited and for one that was kept.
+*Decided 2026-12-30, built at `0.21.0-dev+249`.* **What is removed is not found again.** It holds for an entry that waited and for one that was kept.
 
 - **The message it came from, and Mila's reply, are left out of every later search** (`AssistantWhatTheModelIsTold.md` 5), which says that a result was left out and why, and never that the words were not there. The stored `remember_about_user` call says which exchange that was; where more than
   one kept the same text, each is left out. The chat still shows them, since it is the person's record.
 - **While an entry waits, the typed words are found.** A page may have planted the entry, and cannot have planted what the person typed.
 - **What it does not reach:** the same thing said in another message, or a project's note or summary that holds it, since code cannot recognise every way of saying a thing; and the chat it was said in, while that
   goes on. Anything else in that message is no longer found either. So the window never says that Mila forgets it everywhere.
+- **How it is told:** nothing is stored of what was removed. A stored `remember_about_user` call that kept something, and whose text no entry made by then still holds, had its entry removed. An entry with the same text made
+  later is a new one, and brings the earlier exchange back into no search.
+- **One name cannot be traced:** what the person is to be called, kept by `remember_name`, where it waited because the first conversation had read from outside, and was then removed. A name that is kept and one that is removed both leave the record,
+  so the exchange is still found.
 - *Open:* once chats are kept in a project's `Sessions` folder, which the model's file tools may read (`AssistantProjects.md` 10.1), a file search there would find the sentence again.
 - **Deleting the chat goes further:** it also takes the notes that rest on it.
 

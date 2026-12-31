@@ -21,7 +21,7 @@ import Assistant.ProjectPlacement;
 import Assistant.ProjectPlan;
 import Assistant.ProjectStore;
 import Assistant.ProjectsFolder;
-import Assistant.RecordSearch;
+import Assistant.ContentMarks;
 import Assistant.WorkspaceFolder;
 import Assistant.ExposureRecord;
 import Assistant.MemoryHolder;
@@ -71,8 +71,12 @@ namespace Mila::Assistant
 
         try
         {
-            return Mila::Agents::ToolResult( data_tools_.answer( conversation_project_, tool, given, DataTools::Caller::Model ).dump(),
-                Mila::Agents::ResultOrigin::Outside );
+            const nlohmann::ordered_json answer = data_tools_.answer( conversation_project_, tool, given, DataTools::Caller::Model );
+
+            // A list of no records holds nothing from outside. Marked for one, a chat would be asked about every later search.
+            const bool lists_none = tool == DataTools::kListName && answer.contains( "records" ) && answer[ "records" ].empty();
+
+            return Mila::Agents::ToolResult( answer.dump(), lists_none ? Mila::Agents::ResultOrigin::Application : Mila::Agents::ResultOrigin::Outside );
         }
         catch ( const std::exception& refused )
         {
@@ -244,8 +248,8 @@ namespace Mila::Assistant
         const nlohmann::json understanding = projects_.understanding( conversation_project_ );
         const nlohmann::json note = understanding.value( marked ? "marked" : "current", nlohmann::json( nullptr ) );
 
-        // The title of the chat it was written in, unless that chat has read from outside: its title may come from there, and
-        // the clean note's answer marks nothing.
+        // The title of the chat it was written in, unless the title may hold words from outside: the clean note's answer marks
+        // nothing.
         std::string title;
 
         if ( note.is_object() )
@@ -255,7 +259,7 @@ namespace Mila::Assistant
             const std::string from = reference.is_object() ? reference.value( "conversation", std::string{} ) : std::string{};
             const std::optional<nlohmann::json> written_in = from.empty() ? std::nullopt : store_.load( from );
 
-            if ( written_in.has_value() && ( marked || !chatIsExposed( *written_in ) ) )
+            if ( written_in.has_value() && ( marked || !nameIsMarked( *written_in ) ) )
             {
                 title = written_in->value( "title", std::string{} );
             }
@@ -468,15 +472,8 @@ namespace Mila::Assistant
             return Mila::Agents::ToolResult( std::format( "The project \"{}\" has no plan.", name ), Mila::Agents::ResultOrigin::Application );
         }
 
-        const bool own = !plan_.exposed && project->value( "plan_id", std::string{} ) == plan_.id;
-        const std::string left = plan_.steps.unfinished()
-            ? " It says how far the work came and asks for nothing: go on with it when the user wants that. Before you do, mark the step "
-              "you take up in_progress with update_step, and look at what is already there, since work may have stopped partway through it."
-            : "";
-
-        return Mila::Agents::ToolResult( std::format( "The plan of the project \"{}\", made on {}, has {} of {} steps finished.{}\n{}", name,
-            plan_.made.substr( 0, std::min<std::size_t>( plan_.made.size(), 10 ) ), plan_.steps.finishedSteps(), plan_.steps.size(), left,
-            plan_.steps.words() ), own ? Mila::Agents::ResultOrigin::Application : Mila::Agents::ResultOrigin::Outside );
+        return Mila::Agents::ToolResult( plan_.described( name, true ), plan_.isFromOutside( project->value( "plan_id", std::string{} ) )
+            ? Mila::Agents::ResultOrigin::Outside : Mila::Agents::ResultOrigin::Application );
     }
 
     bool SessionProcess::worksOnPlan() const

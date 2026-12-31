@@ -40,6 +40,17 @@ namespace Mila::Assistant
          */
         void write( const std::filesystem::path& root ) const;
 
+        /// Whether its words may be from outside: written by a chat that had read from there, or not the plan @p plan_id, which
+        /// is the one Mila made for the project.
+        [[nodiscard]] bool isFromOutside( std::string_view plan_id ) const;
+
+        /**
+         * @brief What a chat is given of the plan: when it was made, how far it came, and its steps.
+         *
+         * @param in_focus Whether the project is the one in focus, where the chat may go on with it.
+         */
+        [[nodiscard]] std::string described( std::string_view project_name, bool in_focus ) const;
+
         /// Takes the plan out of the project at @p root, and says whether there was one.
         static bool remove( const std::filesystem::path& root );
 

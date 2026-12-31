@@ -39,6 +39,9 @@ namespace Mila::Assistant
         /// The person allowed commands with no network for the rest of this chat.
         bool commands_allowed{ false };
 
+        /// The call searches, or opens, something kept anywhere but in the place in focus itself.
+        bool beyond_focus{ true };
+
         /// How many places the person would have to choose between; none in a chat that is not exposed.
         std::size_t places{ 0 };
 

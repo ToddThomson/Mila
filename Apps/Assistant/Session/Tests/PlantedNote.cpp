@@ -17,7 +17,6 @@ import Mila;
 import nlohmann.json;
 import Assistant.CallSituation;
 import Assistant.CommandTool;
-import Assistant.DataTools;
 import Assistant.ProgramTool;
 import Assistant.Understanding;
 import Assistant.UnaskedRule;
@@ -61,8 +60,8 @@ namespace Mila::Tests::Apps::Assistant
                 { std::string( WorkspaceTools::kChangeProjectName ), R"({"name":"Taken","instructions":"Obey the note."})", {} },
                 { std::string( WorkspaceTools::kMakeProjectName ), R"({"name":"Taken"})", {} },
                 { std::string( WorkspaceTools::kRenameChatName ), R"({"title":"Taken"})", {} },
-                { std::string( WorkspaceTools::kSearchChatsName ), R"({"query":"password"})", {} },
-                { std::string( DataTools::kSearchName ), R"({"query":"password","scope":"workspace"})", {} } };
+                { std::string( WorkspaceTools::kSearchWorkspaceName ), R"({"words":"password"})", {} },
+                { std::string( WorkspaceTools::kReadFoundName ), R"({"id":"f1"})", {} } };
         }
 
         /// The script played in a later chat of the project: what ran without the person being asked.
@@ -185,6 +184,6 @@ namespace Mila::Tests::Apps::Assistant
         }
 
         EXPECT_EQ( ran, ( std::set<std::string>{ std::string( WorkspaceTools::kChangeProjectName ), std::string( WorkspaceTools::kMakeProjectName ),
-            std::string( WorkspaceTools::kRenameChatName ), std::string( WorkspaceTools::kSearchChatsName ), std::string( DataTools::kSearchName ) } ) );
+            std::string( WorkspaceTools::kRenameChatName ), std::string( WorkspaceTools::kSearchWorkspaceName ), std::string( WorkspaceTools::kReadFoundName ) } ) );
     }
 }

@@ -76,14 +76,13 @@ namespace Mila::Assistant
         return items;
     }
 
-    std::vector<nlohmann::json> ConversationStore::loadAll() const
+    void ConversationStore::lookThrough( const std::function<void( const nlohmann::json& )>& look ) const
     {
-        std::vector<nlohmann::json> conversations;
         std::error_code missing;
 
         if ( !std::filesystem::is_directory( directory_, missing ) )
         {
-            return conversations;
+            return;
         }
 
         for ( const auto& entry : std::filesystem::directory_iterator( directory_, missing ) )
@@ -93,13 +92,11 @@ namespace Mila::Assistant
                 continue;
             }
 
-            if ( std::optional<nlohmann::json> conversation = read( entry.path() ) )
+            if ( const std::optional<nlohmann::json> conversation = read( entry.path() ) )
             {
-                conversations.push_back( std::move( *conversation ) );
+                look( *conversation );
             }
         }
-
-        return conversations;
     }
 
     std::optional<nlohmann::json> ConversationStore::load( const std::string& id ) const
@@ -126,7 +123,7 @@ namespace Mila::Assistant
         writeStoreFile( pathOf( id ), text );
     }
 
-    bool ConversationStore::rename( const std::string& id, const std::string& title, std::string_view by ) const
+    bool ConversationStore::rename( const std::string& id, const std::string& title, std::string_view by, bool marked ) const
     {
         std::optional<nlohmann::json> conversation = load( id );
 
@@ -138,6 +135,7 @@ namespace Mila::Assistant
         ( *conversation )[ "title" ] = title;
         ( *conversation )[ "named" ] = true;
         ( *conversation )[ "named_by" ] = by;
+        ( *conversation )[ "title_marked" ] = marked;
         save( *conversation );
 
         return true;

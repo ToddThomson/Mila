@@ -90,19 +90,20 @@ namespace Mila::Tests::Apps::Assistant
         stored[ "named" ] = false;
         store.save( stored );
 
-        EXPECT_TRUE( store.rename( id, "Hello World in C++", "mila" ) );
+        EXPECT_TRUE( store.rename( id, "Hello World in C++", "mila", true ) );
 
         const nlohmann::json renamed = store.load( id ).value();
 
         EXPECT_EQ( renamed[ "title" ], "Hello World in C++" );
         EXPECT_EQ( renamed[ "named" ], true );
+        EXPECT_EQ( renamed[ "title_marked" ], true );
         EXPECT_EQ( renamed[ "named_by" ], "mila" ) << "who named it is kept, so the window can say so";
         EXPECT_EQ( store.list().front()[ "named_by" ], "mila" );
         EXPECT_EQ( store.list().front()[ "named" ], true ) << "the list says so, so the window shows no hint beside the name";
 
-        EXPECT_TRUE( store.rename( id, "Hello", "person" ) );
+        EXPECT_TRUE( store.rename( id, "Hello", "person", false ) );
         EXPECT_EQ( store.load( id ).value()[ "named_by" ], "person" );
-        EXPECT_FALSE( store.rename( store.newIdentifier(), "Nothing", "person" ) );
+        EXPECT_FALSE( store.rename( store.newIdentifier(), "Nothing", "person", false ) );
     }
 
     // The session reads a conversation on its request reader while the reply's thread saves it (2026-12-01: a file

@@ -213,17 +213,20 @@ namespace Mila::Assistant
                 return grantChosenFolder();
             }, Mila::Agents::ResultOrigin::Application );
 
-        // The workspace's own records: open_place answers in Mila's words, and search_chats says per call whether a
-        // match came from a chat that read from outside (AssistantInterface.md 5.2 and 5.6).
+        // open_place answers in Mila's words. A search's answer holds none from outside either, and what is opened of it says
+        // per call whether it does (AssistantWhatTheModelIsTold.md 5).
         registerTool( std::string( WorkspaceTools::kOpenPlaceName ), {}, [this]( const std::string& arguments, const Mila::Agents::ToolGrant&, std::stop_token )
             {
                 return openPlace( arguments );
             }, Mila::Agents::ResultOrigin::Application );
 
-        registerTool( std::string( WorkspaceTools::kSearchChatsName ), {}, [this]( const std::string& arguments, const Mila::Agents::ToolGrant&, std::stop_token )
-            {
-                return findRecordsIn( arguments );
-            }, Mila::Agents::ResultOrigin::Application );
+        for ( const std::string_view name : { WorkspaceTools::kSearchWorkspaceName, WorkspaceTools::kReadFoundName } )
+        {
+            registerTool( std::string( name ), {}, [this, name]( const std::string& arguments, const Mila::Agents::ToolGrant&, std::stop_token )
+                {
+                    return searchWorkspace( name, arguments );
+                }, Mila::Agents::ResultOrigin::Outside );
+        }
 
         // Mila asks, the person answers in words, and on their yes Mila makes or moves (AssistantInterface.md 5.4 and 6):
         // both answer in Mila's own words.
@@ -276,8 +279,8 @@ namespace Mila::Assistant
             }, Mila::Agents::ResultOrigin::Application );
 
         // A project's records are its files in another shape, so what they say is content from outside, as a file's is
-        // (AssistantProjectApps.md 5, *How data is labelled*).
-        for ( const std::string_view name : { DataTools::kListName, DataTools::kDescribeName, DataTools::kReadName, DataTools::kSearchName } )
+        // (AssistantProjectApps.md 5, *How data is labelled*). Searching them is search_workspace's.
+        for ( const std::string_view name : { DataTools::kListName, DataTools::kDescribeName, DataTools::kReadName } )
         {
             registerTool( std::string( name ), {}, [this, name]( const std::string& arguments, const Mila::Agents::ToolGrant&, std::stop_token )
                 {

@@ -21,8 +21,10 @@ namespace Mila::Assistant
         /// Takes the pane somewhere in the workspace (AssistantInterface.md 5.2).
         static constexpr std::string_view kOpenPlaceName = "open_place";
 
-        /// Finds what the person's past chats said (AssistantInterface.md 5.2).
-        static constexpr std::string_view kSearchChatsName = "search_chats";
+        /// Searches the projects, notes, plans, conversations and records, and opens one result whole
+        /// (AssistantWhatTheModelIsTold.md 5).
+        static constexpr std::string_view kSearchWorkspaceName = "search_workspace";
+        static constexpr std::string_view kReadFoundName = "read_found";
 
         /// Makes a project and turns the conversation to it, once the person has agreed in words
         /// (AssistantInterface.md 5.4 and 6, AssistantMasterSession.md 4.1).

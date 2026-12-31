@@ -187,7 +187,8 @@ namespace Mila::Assistant
 
         conversation_messages_.push_back( { { "role", "user" }, { "content", std::move( shown ) }, { "thought", nullptr },
             { "tool_calls", nullptr }, { "attachments", nullptr }, { "stats", nullptr },
-            { "focus", conversation_project_.empty() ? nlohmann::json( nullptr ) : nlohmann::json( conversation_project_ ) } } );
+            { "focus", conversation_project_.empty() ? nlohmann::json( nullptr ) : nlohmann::json( conversation_project_ ) },
+            { "time", timestamp() } } );
 
         // The app's line, shown as one and not as the person's words.
         if ( from_app )
@@ -638,6 +639,9 @@ namespace Mila::Assistant
             ? placesFor( std::string( question.arguments ) ) : nlohmann::json::array();
         call.places = places.size();
 
+        const bool searches = question.name == WorkspaceTools::kSearchWorkspaceName || question.name == WorkspaceTools::kReadFoundName;
+        call.beyond_focus = searches && call.exposed && workspace_search_.reachesBeyondFocus( question.name, question.arguments, searchedFrom() );
+
         if ( const std::optional<UnaskedRule> rule = unaskedRule( call ) )
         {
             if ( *rule == UnaskedRule::ProjectFolder )
@@ -661,7 +665,7 @@ namespace Mila::Assistant
         // so it is asked every time (AssistantWindowPrograms.md 3).
         const bool window_program = question.name == ProgramTool::kName;
         const bool every_time = !offline_project_command && ( question.needs.uses_network || folder_asked || exposed_and_acting
-            || question.name == WorkspaceTools::kSearchChatsName || changes_structure || question.name == WorkspaceTools::kDeleteName || !places.empty()
+            || searches || changes_structure || question.name == WorkspaceTools::kDeleteName || !places.empty()
             || window_program );
 
         // A folder starts read-only, so the first call that changes a file also asks to change files there.
@@ -734,6 +738,12 @@ namespace Mila::Assistant
         if ( !places.empty() )
         {
             approval[ "places" ] = places;
+        }
+
+        // The words, and where they would be looked for or what would be opened (AssistantWhatTheModelIsTold.md 5.4).
+        if ( searches )
+        {
+            approval[ "search" ] = workspace_search_.asked( question.name, question.arguments, searchedFrom() );
         }
 
         send( "turn.tool_approval", std::move( approval ) );
@@ -999,7 +1009,12 @@ namespace Mila::Assistant
     std::string SessionProcess::announceCall( std::string_view name, std::string_view arguments, std::string_view summary_given )
     {
         announced_call_id_ = std::format( "call-{}", ++call_number_ );
-        const std::string summary = summary_given.empty() ? callSummary( prompt_tools_, name, arguments ) : std::string( summary_given );
+        std::string summary = summary_given.empty() ? searchLine( name, arguments ) : std::string( summary_given );
+
+        if ( summary.empty() )
+        {
+            summary = callSummary( prompt_tools_, name, arguments );
+        }
 
         send( "turn.tool_call", { { "stream_id", kStreamId }, { "turn_id", turn_id_ }, { "round", round_ },
             { "call_id", announced_call_id_ }, { "name", name }, { "summary", summary },
@@ -1056,7 +1071,11 @@ namespace Mila::Assistant
             { "tool_calls", turn_calls_.empty() ? nlohmann::json( nullptr ) : turn_calls_ },
             { "attachments", nullptr },
             { "stats", stats },
-            { "model", model_.name() } } );
+            { "model", model_.name() },
+            { "time", timestamp() },
+            // Asked of the model's conversation as the reply ends, so a reply something from outside came into halfway is
+            // marked whole (AssistantWhatTheModelIsTold.md 5.2).
+            { "marked", !session().exposure().empty() } } );
 
         saveConversation();
     }

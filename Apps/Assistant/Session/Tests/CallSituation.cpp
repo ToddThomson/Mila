@@ -106,10 +106,20 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_EQ( unaskedRule( made ), UnaskedRule::FolderHeld );
     }
 
-    TEST( CallSituationTest, PastChatsAreSearchedUnaskedOnlyInAChatNotExposed )
+    TEST( CallSituationTest, TheWorkspaceIsSearchedUnaskedInAChatNotExposedOrInThePlaceInFocusAlone )
     {
-        EXPECT_EQ( unaskedRule( call( WorkspaceTools::kSearchChatsName ) ), UnaskedRule::SearchOfChats );
-        EXPECT_EQ( unaskedRule( exposed( call( WorkspaceTools::kSearchChatsName ) ) ), kAsked );
+        for ( const std::string_view name : { WorkspaceTools::kSearchWorkspaceName, WorkspaceTools::kReadFoundName } )
+        {
+            CallSituation made = call( name );
+            EXPECT_EQ( unaskedRule( made ), UnaskedRule::SearchOfWorkspace ) << name;
+
+            made.exposed = true;
+            EXPECT_EQ( unaskedRule( made ), kAsked ) << name;
+            EXPECT_EQ( unaskedRule( inProject( made ) ), kAsked ) << name;
+
+            made.beyond_focus = false;
+            EXPECT_EQ( unaskedRule( made ), UnaskedRule::SearchOfWorkspace ) << name;
+        }
     }
 
     TEST( CallSituationTest, TheDateAndWhereThePersonIsAreNeverAsked )
@@ -148,14 +158,12 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_EQ( unaskedRule( made ), kAsked );
     }
 
-    TEST( CallSituationTest, AProjectsRecordsAreReadUnaskedAndEveryProjectsOnlyInAChatNotExposed )
+    // The search of every project's records is an app's, which asks by another path, and is no rule's here.
+    TEST( CallSituationTest, AProjectsRecordsAreReadUnasked )
     {
-        constexpr std::string_view kWorkspace = R"({"words":"tax","scope":"workspace"})";
-
         EXPECT_EQ( unaskedRule( inProject( exposed( call( DataTools::kReadName ) ) ) ), UnaskedRule::ProjectRecords );
-        EXPECT_EQ( unaskedRule( inProject( exposed( call( DataTools::kSearchName ) ) ) ), UnaskedRule::ProjectRecords );
-        EXPECT_EQ( unaskedRule( inProject( call( DataTools::kSearchName, {}, kWorkspace ) ) ), UnaskedRule::ProjectRecords );
-        EXPECT_EQ( unaskedRule( inProject( exposed( call( DataTools::kSearchName, {}, kWorkspace ) ) ) ), kAsked );
+        EXPECT_EQ( unaskedRule( inProject( exposed( call( DataTools::kListName ) ) ) ), UnaskedRule::ProjectRecords );
+        EXPECT_EQ( unaskedRule( inProject( exposed( call( DataTools::kSearchName ) ) ) ), kAsked );
     }
 
     TEST( CallSituationTest, ACommandRunsUnaskedOnlyWithNoNetworkInTheProjectsFolderOnceAllowed )
