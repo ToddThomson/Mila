@@ -135,3 +135,21 @@ why the tower's next home is the computer's memory, and the decoder's own room t
 
 To fit in borrowed room it helps to need less of it. The widest thing in a layer is the feed-forward, and it looks at each patch without regard to the others, so there was never a reason to hold them all at once. It now takes
 a quarter at a time. The room a normal picture needs fell from 77 MB to 29, and the clock did not notice.
+
+## 2026-12-31: the tower moves in with the decoder
+
+The tower's weights went to the computer's memory, and its work into the room the decoder reads prompts in. That room had to be made one first: it was an allocation for every slot. Doing so showed something
+older. A block runs its attention, then its feed-forward, and never needs the memory of one while it does the other, yet both had their own. Laid over one another they gave back a hundred megabytes on every Gemma 4 model, pictures or not,
+and the 26B's conversation on the 16 GB card grew from 73,728 tokens to 83,968.
+
+It also took away the room the design had counted on for larger pictures. The block is now 115 MB and a normal picture needs 110. The two larger sizes, when they come, will have to pay for theirs.
+
+The design had promised that a picture would cost 4 ms more from the computer's memory. That was measured with random weights and did not hold; before building we expected something nearer ten. It is six.
+
+Qwen 4 had done all this the day before, so the part that says which weights lie where was taken out of its tower and given to both. Qwen 4 gives the same bits at the same speed, with two hundred lines fewer.
+
+One test gave us a fright. With pictures the plan had come out far shorter than without, on a card that a run before had room for much more. The test had taken the first plan the planner offered, not the one an application would choose. Asked
+as an application asks, both came out the same: the same context, the same chunk, and the same words before a picture and after it.
+
+Linux and the Mac then built it. Clang refused one line of the new workspace that MSVC had let through, and three more in code committed since the last time Linux was built, which is the reason to build there more often than we had.
+The tower gave the same bits on Linux, and the whole model the same sentence. On the Mac, where the tower cannot run yet, the 12B still writes what it did.

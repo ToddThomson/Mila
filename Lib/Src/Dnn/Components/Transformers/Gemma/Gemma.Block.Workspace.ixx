@@ -10,13 +10,13 @@ export module Dnn.Components.GemmaBlockWorkspace;
 
 import std;
 import Dnn.Tensor;
-import Dnn.ITensor;
 import Dnn.TensorTypes;
 import Dnn.TensorDataType;
 import Dnn.TensorDataTypeTraits;
 import Dnn.Component;
 import Dnn.Components.GemmaConfig;
 import Compute.DeviceAllocation;
+import Compute.DeviceArena;
 import Compute.DeviceId;
 import Compute.DeviceType;
 import Compute.DeviceTypeTraits;
@@ -108,6 +108,13 @@ namespace Mila::Dnn
      * a block's input is last read at res_1 (mid-block) and only overwritten by
      * its own res_2 at block end.
      *
+     * Every slot is in one block of memory. Attention's slots and the feed-forward's are never live together, so they
+     * lie over one another after the two that both read: res_1's output, which the feed-forward and res_2 take, and
+     * the stream.
+     *
+     * No slot holds anything between two passes, so the block is something else's to compute in there: a vision
+     * tower's, before the blocks read the chunk that takes its image (GemmaTransformer).
+     *
      * slots() is the one list of slots. The allocation, the bytes a built workspace holds and the bytes one
      * would take are all read from it, so a slot cannot be allocated without being priced.
      */
@@ -155,6 +162,11 @@ namespace Mila::Dnn
         std::shared_ptr<TensorType> ffn_expert_normed; // ffn.experts_post_norm out  [B, chunk, model_dim]
         std::shared_ptr<TensorType> ffn_sum;           // ffn.sum out                [B, chunk, model_dim]
 
+        std::shared_ptr<DeviceArena> block;            // every slot's memory
+
+        /// Which slots are live together: Shared ones throughout a block, the others while their half of it runs.
+        enum class SlotGroup : std::uint8_t { Shared, Attention, FeedForward };
+
         /**
          * @brief One slot: its geometry, and the member it fills, bound by slot<>().
          *
@@ -165,44 +177,44 @@ namespace Mila::Dnn
         {
             GemmaSlotWidth width;
             const char* name;
+            SlotGroup group;
             bool routed_only;
-            void ( *allocate )( GemmaBlockWorkspace&, DeviceId, const shape_t&, const std::string& );
-            const ITensor* ( *tensor )( const GemmaBlockWorkspace& );
-            std::size_t ( *occupiedBytes )( dim_t elements, std::size_t granularity );
+            void ( *place )( GemmaBlockWorkspace&, DeviceId, const shape_t&, const std::string&, std::shared_ptr<DeviceArena> );
+            std::size_t ( *bytes )( dim_t elements );
         };
 
         // Allocation order.
         static constexpr std::array<Slot, 28> slots()
         {
             return { {
-                slot<&GemmaBlockWorkspace::q>( GemmaSlotWidth::Query, "q" ),
-                slot<&GemmaBlockWorkspace::k>( GemmaSlotWidth::KeyValue, "k" ),
-                slot<&GemmaBlockWorkspace::v>( GemmaSlotWidth::KeyValue, "v" ),
-                slot<&GemmaBlockWorkspace::normed>( GemmaSlotWidth::Model, "normed" ),
-                slot<&GemmaBlockWorkspace::qkv>( GemmaSlotWidth::PackedQkv, "qkv" ),
-                slot<&GemmaBlockWorkspace::q_normed>( GemmaSlotWidth::Query, "q_normed" ),
-                slot<&GemmaBlockWorkspace::k_normed>( GemmaSlotWidth::KeyValue, "k_normed" ),
-                slot<&GemmaBlockWorkspace::v_normed>( GemmaSlotWidth::KeyValue, "v_normed" ),
-                slot<&GemmaBlockWorkspace::attn>( GemmaSlotWidth::Query, "attn" ),
-                slot<&GemmaBlockWorkspace::o>( GemmaSlotWidth::Model, "o" ),
-                slot<&GemmaBlockWorkspace::o_normed>( GemmaSlotWidth::Model, "o_normed" ),
-                slot<&GemmaBlockWorkspace::res1>( GemmaSlotWidth::Model, "res1" ),
-                slot<&GemmaBlockWorkspace::ffn_in>( GemmaSlotWidth::Model, "ffn_in" ),
-                slot<&GemmaBlockWorkspace::gate_up>( GemmaSlotWidth::GateUp, "gate_up" ),
-                slot<&GemmaBlockWorkspace::ffn_act>( GemmaSlotWidth::Hidden, "ffn_act" ),
-                slot<&GemmaBlockWorkspace::ffn_down>( GemmaSlotWidth::Model, "ffn_down" ),
-                slot<&GemmaBlockWorkspace::ffn_normed>( GemmaSlotWidth::Model, "ffn_normed" ),
-                slot<&GemmaBlockWorkspace::stream>( GemmaSlotWidth::Model, "stream" ),
-                slot<&GemmaBlockWorkspace::ffn_dense_normed>( GemmaSlotWidth::Model, "ffn_dense_normed", true ),
-                slot<&GemmaBlockWorkspace::ffn_router_normed>( GemmaSlotWidth::Model, "ffn_router_normed", true ),
-                slot<&GemmaBlockWorkspace::ffn_router_logits>( GemmaSlotWidth::Experts, "ffn_router_logits", true ),
-                slot<&GemmaBlockWorkspace::ffn_routing_weights>( GemmaSlotWidth::TopKExperts, "ffn_routing_weights", true ),
-                slot<&GemmaBlockWorkspace::ffn_routing_indices>( GemmaSlotWidth::TopKExperts, "ffn_routing_indices", true ),
-                slot<&GemmaBlockWorkspace::ffn_expert_in>( GemmaSlotWidth::Model, "ffn_expert_in", true ),
-                slot<&GemmaBlockWorkspace::ffn_expert_gated>( GemmaSlotWidth::ExpertGated, "ffn_expert_gated", true ),
-                slot<&GemmaBlockWorkspace::ffn_experts>( GemmaSlotWidth::Model, "ffn_experts", true ),
-                slot<&GemmaBlockWorkspace::ffn_expert_normed>( GemmaSlotWidth::Model, "ffn_expert_normed", true ),
-                slot<&GemmaBlockWorkspace::ffn_sum>( GemmaSlotWidth::Model, "ffn_sum", true ),
+                slot<&GemmaBlockWorkspace::res1>( GemmaSlotWidth::Model, "res1", SlotGroup::Shared ),
+                slot<&GemmaBlockWorkspace::stream>( GemmaSlotWidth::Model, "stream", SlotGroup::Shared ),
+                slot<&GemmaBlockWorkspace::q>( GemmaSlotWidth::Query, "q", SlotGroup::Attention ),
+                slot<&GemmaBlockWorkspace::k>( GemmaSlotWidth::KeyValue, "k", SlotGroup::Attention ),
+                slot<&GemmaBlockWorkspace::v>( GemmaSlotWidth::KeyValue, "v", SlotGroup::Attention ),
+                slot<&GemmaBlockWorkspace::normed>( GemmaSlotWidth::Model, "normed", SlotGroup::Attention ),
+                slot<&GemmaBlockWorkspace::qkv>( GemmaSlotWidth::PackedQkv, "qkv", SlotGroup::Attention ),
+                slot<&GemmaBlockWorkspace::q_normed>( GemmaSlotWidth::Query, "q_normed", SlotGroup::Attention ),
+                slot<&GemmaBlockWorkspace::k_normed>( GemmaSlotWidth::KeyValue, "k_normed", SlotGroup::Attention ),
+                slot<&GemmaBlockWorkspace::v_normed>( GemmaSlotWidth::KeyValue, "v_normed", SlotGroup::Attention ),
+                slot<&GemmaBlockWorkspace::attn>( GemmaSlotWidth::Query, "attn", SlotGroup::Attention ),
+                slot<&GemmaBlockWorkspace::o>( GemmaSlotWidth::Model, "o", SlotGroup::Attention ),
+                slot<&GemmaBlockWorkspace::o_normed>( GemmaSlotWidth::Model, "o_normed", SlotGroup::Attention ),
+                slot<&GemmaBlockWorkspace::ffn_in>( GemmaSlotWidth::Model, "ffn_in", SlotGroup::FeedForward ),
+                slot<&GemmaBlockWorkspace::gate_up>( GemmaSlotWidth::GateUp, "gate_up", SlotGroup::FeedForward ),
+                slot<&GemmaBlockWorkspace::ffn_act>( GemmaSlotWidth::Hidden, "ffn_act", SlotGroup::FeedForward ),
+                slot<&GemmaBlockWorkspace::ffn_down>( GemmaSlotWidth::Model, "ffn_down", SlotGroup::FeedForward ),
+                slot<&GemmaBlockWorkspace::ffn_normed>( GemmaSlotWidth::Model, "ffn_normed", SlotGroup::FeedForward ),
+                slot<&GemmaBlockWorkspace::ffn_dense_normed>( GemmaSlotWidth::Model, "ffn_dense_normed", SlotGroup::FeedForward, true ),
+                slot<&GemmaBlockWorkspace::ffn_router_normed>( GemmaSlotWidth::Model, "ffn_router_normed", SlotGroup::FeedForward, true ),
+                slot<&GemmaBlockWorkspace::ffn_router_logits>( GemmaSlotWidth::Experts, "ffn_router_logits", SlotGroup::FeedForward, true ),
+                slot<&GemmaBlockWorkspace::ffn_routing_weights>( GemmaSlotWidth::TopKExperts, "ffn_routing_weights", SlotGroup::FeedForward, true ),
+                slot<&GemmaBlockWorkspace::ffn_routing_indices>( GemmaSlotWidth::TopKExperts, "ffn_routing_indices", SlotGroup::FeedForward, true ),
+                slot<&GemmaBlockWorkspace::ffn_expert_in>( GemmaSlotWidth::Model, "ffn_expert_in", SlotGroup::FeedForward, true ),
+                slot<&GemmaBlockWorkspace::ffn_expert_gated>( GemmaSlotWidth::ExpertGated, "ffn_expert_gated", SlotGroup::FeedForward, true ),
+                slot<&GemmaBlockWorkspace::ffn_experts>( GemmaSlotWidth::Model, "ffn_experts", SlotGroup::FeedForward, true ),
+                slot<&GemmaBlockWorkspace::ffn_expert_normed>( GemmaSlotWidth::Model, "ffn_expert_normed", SlotGroup::FeedForward, true ),
+                slot<&GemmaBlockWorkspace::ffn_sum>( GemmaSlotWidth::Model, "ffn_sum", SlotGroup::FeedForward, true ),
             } };
         }
 
@@ -211,85 +223,104 @@ namespace Mila::Dnn
             return !slot.routed_only || config.hasMixtureOfExperts();
         }
 
-        /**
-         * @brief Bytes the workspace for this config would occupy, allocating nothing.
-         */
-        static std::size_t requiredBytes( const GemmaConfig& config, dim_t B, dim_t prefill_chunk, std::size_t granularity )
+        /// The bytes one group's slots take, placed one after another.
+        static std::size_t groupBytes( SlotGroup group, const GemmaConfig& config, dim_t B, dim_t prefill_chunk )
         {
             std::size_t bytes = 0;
 
             for ( const Slot& slot : slots() )
             {
-                if ( allocates( slot, config ) )
-                {
-                    bytes += slot.occupiedBytes( B * prefill_chunk * gemmaSlotWidth( slot.width, config ), granularity );
-                }
+                if ( slot.group == group && allocates( slot, config ) )
+                    bytes += arenaPlacedBytes( slot.bytes( B * prefill_chunk * gemmaSlotWidth( slot.width, config ) ) );
             }
 
             return bytes;
         }
 
+        /// The bytes of the block: the shared slots', and the larger half's after them.
+        static std::size_t blockBytes( const GemmaConfig& config, dim_t B, dim_t prefill_chunk )
+        {
+            return groupBytes( SlotGroup::Shared, config, B, prefill_chunk )
+                + std::max( groupBytes( SlotGroup::Attention, config, B, prefill_chunk ),
+                    groupBytes( SlotGroup::FeedForward, config, B, prefill_chunk ) );
+        }
+
+        /**
+         * @brief Bytes the workspace for this config would occupy, allocating nothing: of a block of at least @p least,
+         *        for what else computes in it.
+         */
+        static std::size_t requiredBytes( const GemmaConfig& config, dim_t B, dim_t prefill_chunk, std::size_t granularity,
+            std::size_t least = 0 )
+        {
+            return occupiedDeviceBytes( std::max( blockBytes( config, B, prefill_chunk ), least ), granularity );
+        }
+
         std::size_t deviceStorageBytes() const
         {
-            std::size_t total = 0;
-
-            for ( const Slot& slot : slots() )
-            {
-                if ( const ITensor* tensor = slot.tensor( *this ) )
-                    total += occupiedTensorBytes( *tensor );
-            }
-
-            return total;
+            return block ? occupiedDeviceBytes( block->capacity(), allocationGranularity( stream->getDeviceId() ) ) : 0;
         }
 
     private:
 
         template<auto TMember>
-        static constexpr Slot slot( GemmaSlotWidth width, const char* name, bool routed_only = false )
+        static constexpr Slot slot( GemmaSlotWidth width, const char* name, SlotGroup group, bool routed_only = false )
         {
             using SlotTensorType =
                 typename std::remove_cvref_t<decltype( std::declval<GemmaBlockWorkspace&>().*TMember )>::element_type;
 
             return {
-                width, name, routed_only,
-                []( GemmaBlockWorkspace& workspace, DeviceId device, const shape_t& shape, const std::string& tensor_name )
+                width, name, group, routed_only,
+                []( GemmaBlockWorkspace& workspace, DeviceId device, const shape_t& shape, const std::string& tensor_name,
+                    std::shared_ptr<DeviceArena> arena )
                 {
-                    workspace.*TMember = std::make_shared<SlotTensorType>( device, shape, tensor_name );
+                    workspace.*TMember = std::make_shared<SlotTensorType>( device, shape, tensor_name, std::move( arena ) );
                 },
-                []( const GemmaBlockWorkspace& workspace ) -> const ITensor*
+                []( dim_t elements )
                 {
-                    return ( workspace.*TMember ).get();
-                },
-                []( dim_t elements, std::size_t granularity )
-                {
-                    return occupiedDeviceBytes( storageBytes<SlotDataType<SlotTensorType>::value>( elements ), granularity );
+                    return storageBytes<SlotDataType<SlotTensorType>::value>( elements );
                 } };
         }
     };
 
     /**
-     * @brief Allocate the shared block workspace, one tensor per slot the config needs.
+     * @brief Allocate the shared block workspace: one block, the Shared slots at its front and the two halves' over one
+     *        another after them.
      *
      * Lives beside the struct because the transformer is not the only caller: a layer-streamed parity
      * harness holds one block at a time and must measure the geometry the model builds, not a copy of it.
+     * The block has at least @p least bytes, for what else computes in it.
      */
     export template<DeviceType TDeviceType, TensorDataType TPrecision>
         requires PrecisionSupportedOnDevice<TPrecision, TDeviceType>
     GemmaBlockWorkspace<TDeviceType, TPrecision> makeGemmaBlockWorkspace(
-        const GemmaConfig& config, DeviceId device, dim_t B, dim_t prefill_chunk, const std::string& name_prefix )
+        const GemmaConfig& config, DeviceId device, dim_t B, dim_t prefill_chunk, const std::string& name_prefix,
+        std::size_t least = 0 )
     {
         using Workspace = GemmaBlockWorkspace<TDeviceType, TPrecision>;
+        using Group = typename Workspace::SlotGroup;
 
         Workspace workspace;
+        workspace.block = std::make_shared<DeviceArena>( std::make_unique<typename Workspace::MR>( device.index ),
+            std::max( Workspace::blockBytes( config, B, prefill_chunk ), least ), name_prefix + "block" );
 
-        for ( const auto& slot : Workspace::slots() )
+        const auto placeGroup = [&]( Group group )
         {
-            if ( Workspace::allocates( slot, config ) )
+            for ( const auto& slot : Workspace::slots() )
             {
-                slot.allocate(
-                    workspace, device, shape_t{ B, prefill_chunk, gemmaSlotWidth( slot.width, config ) }, name_prefix + slot.name );
+                if ( slot.group == group && Workspace::allocates( slot, config ) )
+                {
+                    slot.place( workspace, device, shape_t{ B, prefill_chunk, gemmaSlotWidth( slot.width, config ) },
+                        name_prefix + slot.name, workspace.block );
+                }
             }
-        }
+        };
+
+        placeGroup( Group::Shared );
+        const std::size_t after_shared = workspace.block->usedBytes();
+        placeGroup( Group::Attention );
+
+        workspace.block->restart( after_shared );
+        placeGroup( Group::FeedForward );
 
         return workspace;
     }

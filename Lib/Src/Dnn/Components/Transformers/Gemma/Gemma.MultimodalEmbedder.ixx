@@ -55,9 +55,16 @@ namespace Mila::Dnn
                 LinearConfig( input_dim, model_dim ).withBias( false ) ) );
         }
 
+        /// Write into these tensors in place of ones of its own: before build().
+        void installSharedOutputs( std::shared_ptr<TensorType> normed, std::shared_ptr<TensorType> soft_tokens )
+        {
+            this->template getComponentAs<RmsNormType>( this->getName() + ".norm" )->installSharedOutput( std::move( normed ) );
+            this->template getComponentAs<LinearType>( this->getName() + ".proj" )->installSharedOutput( std::move( soft_tokens ) );
+        }
+
         /**
          * @param input [1, n, input_dim].
-         * @return Soft tokens [1, n, model_dim], owned by this component until the next call.
+         * @return Soft tokens [1, n, model_dim], in the output tensor until the next call.
          */
         TensorType& forward( const TensorType& input )
         {

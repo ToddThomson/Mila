@@ -49,9 +49,19 @@ namespace Mila::Dnn
         {
         }
 
+        /// Write into this tensor in place of one of the pooler's own: before build(), and at least the output it is built for.
+        void installSharedOutput( std::shared_ptr<TensorType> output )
+        {
+            if ( this->isBuilt() )
+                throw std::logic_error( "GemmaVisionPooler::installSharedOutput: must be called before build()" );
+
+            output_ = std::move( output );
+            output_installed_ = true;
+        }
+
         /**
          * @param input [1, tokens * patches per token, width], a token's patches in consecutive rows.
-         * @return [1, tokens, width], owned by this component until the next call.
+         * @return [1, tokens, width], in the output tensor until the next call.
          */
         TensorType& forward( const TensorType& input )
         {
@@ -141,7 +151,7 @@ namespace Mila::Dnn
             for ( const ITensor* parameter : getParameters() )
                 stats.device_parameter_bytes += occupiedTensorBytes( static_cast<const TensorType&>( *parameter ) );
 
-            if ( output_ != nullptr )
+            if ( output_ != nullptr && !output_installed_ )
                 stats.device_state_bytes += occupiedTensorBytes( *output_ );
 
             return stats;
@@ -151,8 +161,12 @@ namespace Mila::Dnn
         {
             MemoryStats stats;
             stats.device_parameter_bytes = 2 * context.occupiedParameterBytes( storageBytes<TPrecision>( config_.getEmbeddingDim() ) );
-            stats.device_state_bytes = occupiedDeviceBytes(
-                storageBytes<TPrecision>( elementCount( outputShape( context ) ) ), context.getAllocationGranularity() );
+
+            if ( !output_installed_ && !context.hasInstalledOutput() )
+            {
+                stats.device_state_bytes = occupiedDeviceBytes(
+                    storageBytes<TPrecision>( elementCount( outputShape( context ) ) ), context.getAllocationGranularity() );
+            }
 
             return stats;
         }
@@ -171,8 +185,17 @@ namespace Mila::Dnn
                 fill( *scale_, 1.0f, this->getExecutionContext() );
             }
 
-            output_ = std::make_unique<TensorType>(
-                this->getExecutionContext()->getDeviceId(), outputShape( context ), this->getName() + ".output" );
+            if ( !output_installed_ )
+            {
+                output_ = std::make_shared<TensorType>(
+                    this->getExecutionContext()->getDeviceId(), outputShape( context ), this->getName() + ".output" );
+            }
+            else if ( output_->size() < elementCount( outputShape( context ) ) )
+            {
+                throw std::invalid_argument( std::format( "GemmaVisionPooler '{}': the installed output holds {} values, not {}",
+                    this->getName(), output_->size(), elementCount( outputShape( context ) ) ) );
+            }
+
             operation_ = std::make_unique<PoolingOperation>( this->getExecutionContext(), config_.getEmbeddingDim(),
                 config_.getPatchesPerToken(), std::sqrt( static_cast<float>( config_.getEmbeddingDim() ) ) );
         }
@@ -184,7 +207,8 @@ namespace Mila::Dnn
         std::unique_ptr<PoolingOperation> operation_{ nullptr };
         std::shared_ptr<TensorType> bias_{ nullptr };
         std::shared_ptr<TensorType> scale_{ nullptr };
-        std::unique_ptr<TensorType> output_{ nullptr };
+        std::shared_ptr<TensorType> output_{ nullptr };
+        bool output_installed_{ false };
         std::optional<TensorType> output_view_;
 
         shape_t outputShape( const BuildContext& context ) const

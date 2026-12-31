@@ -132,8 +132,8 @@ namespace Mila::Tests::Dnn::Models::Qwen4Images
 
             std::vector<Conversation::Turn> history{ { Conversation::Role::User, Conversation::Content{ before, image, turns.front() } } };
 
-            for ( const std::string& turn : turns | std::views::drop( 1 ) )
-                history.push_back( { history.size() % 2 == 0 ? Conversation::Role::User : Conversation::Role::Assistant, turn } );
+            for ( std::size_t i = 1; i < turns.size(); ++i )
+                history.push_back( { i % 2 == 0 ? Conversation::Role::User : Conversation::Role::Assistant, turns[ i ] } );
 
             Conversation::PromptOptions options;
             options.template_variables[ "enable_thinking" ] = "false";

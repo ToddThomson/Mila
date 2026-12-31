@@ -153,7 +153,7 @@ with a tool and answering from it:
 | Claude Code | 2.1.300 | yes | yes | yes, with `MILA_KV_CACHE=fp8` and `MILA_CONTEXT_LENGTH=32768` |
 | Hermes Agent | 0.22.2 | yes | yes | the 2.82-bit build only, with `MILA_CONTEXT_LENGTH=65792` |
 
-The 26B-A4B holds 75,776 tokens on a 16 GB card and the 12B its full 262,144, so a long
+The 26B-A4B holds 83,968 tokens on a 16 GB card and the 12B its full 262,144, so a long
 session runs out of room sooner on the 26B-A4B.
 
 ### Context Window

@@ -103,7 +103,7 @@ namespace Mila::Dnn::Compute
          * @brief Place the next tensor @p offset bytes from the front, over what is there.
          *
          * For tensors that are never live together: one kind of layer's activations and another's, or the weights of
-         * encoder layers that take turns in the same bytes (Qwen4BlockWorkspace, Qwen4VisionTower).
+         * encoder layers that take turns in the same bytes (Qwen4BlockWorkspace, GemmaBlockWorkspace, VisionTowerParts).
          *
          * @param offset A placement boundary, so a sum of arenaPlacedBytes().
          * @throws std::invalid_argument when the offset is past the end or not a boundary.

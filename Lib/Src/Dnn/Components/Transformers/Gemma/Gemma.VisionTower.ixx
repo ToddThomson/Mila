@@ -11,6 +11,7 @@ export import Dnn.Components.GemmaVisionLayer;
 export import Dnn.Components.GemmaVisionPooler;
 export import Dnn.Components.GemmaMultimodalEmbedder;
 
+import Dnn.ImageWeightsPlacement;
 import Dnn.PreparedImage;
 import Dnn.Tensor;
 import Dnn.TensorTypes;
@@ -21,9 +22,11 @@ import Dnn.Component;
 import Dnn.ComponentType;
 import Dnn.CompositeComponent;
 import Dnn.Components.GemmaVisionTowerWorkspace;
+import Dnn.Components.VisionTowerParts;
 import Dnn.Components.Linear;
 import Compute.Device;
 import Compute.DeviceAllocation;
+import Compute.DeviceArena;
 import Compute.DeviceType;
 import Compute.DeviceTypeTraits;
 import Compute.IExecutionContext;
@@ -46,6 +49,10 @@ namespace Mila::Dnn
      * It reads the image GemmaImageEmbedder reads, cut into one square for each soft token, and cuts each square into the
      * tower's own patches. A token's patches stay together, which is the order the pooler averages; attention takes a patch's
      * place from its position alone. The table of positions stays in host memory, since an image needs a few of its rows.
+     *
+     * It computes in one block of memory, its own or one lent by a decoder that has it idle until the prompt is read
+     * (installBlock). With its weights in host memory (ImageWeightsPlacement::Host) the block also has room for the places they
+     * take turns in (VisionTowerParts), and only two of the layers are built.
      */
     export template<DeviceType TDeviceType, TensorDataType TPrecision>
         requires PrecisionSupportedOnDevice<TPrecision, TDeviceType>
@@ -63,29 +70,78 @@ namespace Mila::Dnn
         using PoolerType = GemmaVisionPooler<TDeviceType, TPrecision>;
         using MultimodalEmbedderType = GemmaMultimodalEmbedder<TDeviceType, TPrecision>;
         using WorkspaceType = GemmaVisionTowerWorkspace<TDeviceType, TPrecision>;
+        using PartsType = VisionTowerParts<TDeviceType>;
 
         /**
          * @param name     The component's name, whatever the weights file names its tensors under.
          * @param config   The tower's geometry.
          * @param context  The execution context to run on, the decoder's; null when a parent supplies it.
+         * @param placement Where its weights wait between images.
+         * @throws std::invalid_argument When they are to wait in host memory and the device's memory is the host's.
          */
-        GemmaVisionTower( const std::string& name, const GemmaVisionTowerConfig& config, IExecutionContext* context = nullptr )
-            : CompositeComponentBase( name ), config_( config )
+        GemmaVisionTower( const std::string& name, const GemmaVisionTowerConfig& config, IExecutionContext* context = nullptr,
+            ImageWeightsPlacement placement = ImageWeightsPlacement::Device )
+            : CompositeComponentBase( name ), config_( config ), placement_( placement )
         {
+            if ( waitsInHost() && !PartsType::kCanWaitInHost )
+            {
+                throw std::invalid_argument( std::format(
+                    "GemmaVisionTower '{}': {} has no memory apart from the host's", name, deviceTypeToString( TDeviceType ) ) );
+            }
+
             config_.validate();
             createGraph();
 
             // Hundreds of tensors, most of them one norm's.
-            this->placeParametersInOneAllocation();
+            if ( !waitsInHost() )
+                this->placeParametersInOneAllocation();
 
             if ( context != nullptr )
                 this->setExecutionContext( context );
         }
 
+        [[nodiscard]] ImageWeightsPlacement placement() const noexcept
+        {
+            return placement_;
+        }
+
+        /**
+         * @brief Compute in this block, and place the weights that wait in host memory in it: before build().
+         *
+         * @param block At least blockBytes(). What it holds is lost when an image is read.
+         */
+        void installBlock( std::shared_ptr<DeviceArena> block )
+        {
+            if ( this->isBuilt() )
+                throw std::logic_error( "GemmaVisionTower::installBlock: must be called before build()" );
+
+            block_ = std::move( block );
+            block_is_lent_ = true;
+        }
+
+        /// The bytes of the block a build at this context computes in.
+        [[nodiscard]] std::size_t blockBytes( const BuildContext& context ) const
+        {
+            validateBuildContext( context );
+
+            const Contexts contexts = childContexts( context );
+
+            return computingBytes( contexts ) + towerParts( contexts ).deviceBytes();
+        }
+
+        /// The bytes of each allocation it pins: the two buffers its weights pass through, where they wait in host memory.
+        [[nodiscard]] std::vector<std::size_t> pinnedHostBlocks( const BuildContext& context ) const
+        {
+            validateBuildContext( context );
+
+            return towerParts( childContexts( context ) ).pinnedHostBlocks();
+        }
+
         /**
          * @brief Read one image from the host.
          *
-         * @return Soft tokens [1, image.tokens(), model_dim], owned by this component until the next call.
+         * @return Soft tokens [1, image.tokens(), model_dim], in the block: until the next call, or until whoever lent the
+         *         block computes in it.
          * @throws std::invalid_argument When its squares are not this tower's, or it has more than the build holds.
          */
         TensorType& embed( const PreparedImage& image )
@@ -116,13 +172,16 @@ namespace Mila::Dnn
             // The host tensors end with this call.
             context->synchronize();
 
-            auto& stream = patch_projection_->forward( device_pixels );
-            add( stream, device_vectors, stream, context );
+            return parts_.readImage( [&]() -> TensorType&
+                {
+                    auto& stream = parts_.withFront( [&]() -> TensorType& { return patch_projection_->forward( device_pixels ); } );
+                    add( stream, device_vectors, stream, context );
 
-            for ( const auto& layer : layers_ )
-                layer->forward( stream, positions );
+                    for ( std::size_t i = 0; i < static_cast<std::size_t>( config_.getNumLayers() ); ++i )
+                        parts_.withLayer( i, [&] { layers_[ i % layers_.size() ]->forward( stream, positions ); } );
 
-            return multimodal_->forward( pooler_->forward( stream ) );
+                    return parts_.withEnd( [&]() -> TensorType& { return multimodal_->forward( pooler_->forward( stream ) ); } );
+                } );
         }
 
         /// The name every tensor in a tower's weights file is under (Tools/Converters/Gemma/convert_image.py).
@@ -135,25 +194,19 @@ namespace Mila::Dnn
          */
         void loadParameters( WeightsReader& reader )
         {
+            if ( waitsInHost() )
+            {
+                loadIntoHost( reader );
+
+                return;
+            }
+
             std::set<std::string> loaded;
 
             auto consume = [&]( const std::string& full_name, const Serialization::ITensorBlob& blob )
             {
-                if ( !full_name.starts_with( kWeightsPrefix ) )
-                {
-                    throw std::runtime_error( std::format(
-                        "GemmaVisionTower '{}': tensor '{}' is not under '{}'; not a vision tower's weights file",
-                        this->getName(), full_name, kWeightsPrefix ) );
-                }
-
-                const std::string name = full_name.substr( kWeightsPrefix.size() );
-                const auto last_dot = name.rfind( '.' );
-
-                if ( last_dot == std::string::npos )
-                    loadParameter( name, blob );
-                else
-                    this->findComponent( name.substr( 0, last_dot ) )->loadParameter( name.substr( last_dot + 1 ), blob );
-
+                const std::string name = nameInTower( full_name );
+                loadTensor( name, blob );
                 loaded.insert( name );
 
                 // The reader reuses its staging slot when this returns.
@@ -167,15 +220,7 @@ namespace Mila::Dnn
             this->getExecutionContext()->synchronize();
             this->getExecutionContext()->releaseLoadStaging();
 
-            // Each name was found in the tower, so the count says whether every one of its weights came: the patch projection,
-            // the position table, the pooler's two, the last norm and projection, and the layers'.
-            const std::size_t expected = static_cast<std::size_t>( 6 + config_.getNumLayers() * LayerType::kTensors );
-
-            if ( loaded.size() != expected )
-            {
-                throw std::runtime_error( std::format(
-                    "GemmaVisionTower '{}': the weights file has {} of the tower's {} tensors", this->getName(), loaded.size(), expected ) );
-            }
+            requireEveryTensor( loaded.size() );
         }
 
         /// The tower's one weight of its own, the table of positions; the rest are its children's.
@@ -205,7 +250,8 @@ namespace Mila::Dnn
             return ComponentType::VisionTower;
         }
 
-        /// The table of positions is in the host's ordinary memory, which these figures do not count: its host bytes are pinned ones.
+        /// The table of positions, and weights that wait in host memory, are in the host's ordinary memory, which these figures
+        /// do not count: their host bytes are pinned ones.
         MemoryStats getMemoryStats() const override
         {
             MemoryStats stats;
@@ -213,8 +259,17 @@ namespace Mila::Dnn
             for ( const auto& child : this->getComponents() )
                 stats += child->getMemoryStats();
 
-            if ( block_ != nullptr )
-                stats.device_state_bytes += occupiedTensorBytes( *block_ );
+            // The children's weights are then placed in the block, which is counted below or by whoever lent it.
+            if ( waitsInHost() )
+            {
+                stats.device_parameter_bytes = 0;
+
+                for ( const std::size_t bytes : parts_.pinnedHostBlocks() )
+                    stats.host_state_bytes += bytes;
+            }
+
+            if ( block_ != nullptr && !block_is_lent_ )
+                stats.device_state_bytes += occupiedDeviceBytes( block_->capacity(), allocationGranularity( this->getDeviceId() ) );
 
             if ( positions_ != nullptr )
                 stats.device_state_bytes += occupiedTensorBytes( *positions_ );
@@ -222,7 +277,11 @@ namespace Mila::Dnn
             return this->foldBuiltParameterArena( stats );
         }
 
-        /// What onBuilding() would allocate for [1, n, square_dim], n the most soft tokens one image is given.
+        /**
+         * @brief What onBuilding() would allocate for [1, n, square_dim], n the most soft tokens one image is given.
+         *
+         * @param context Its installed output (BuildContext::withInstalledOutput) says that the block is lent.
+         */
         MemoryStats getRequiredMemory( const BuildContext& context ) const override
         {
             validateBuildContext( context );
@@ -233,15 +292,24 @@ namespace Mila::Dnn
             MemoryStats stats;
             stats += patchProjection()->getRequiredMemory( contexts.patches.withInstalledOutput( true ) );
 
-            for ( dim_t i = 0; i < config_.getNumLayers(); ++i )
+            for ( dim_t i = 0; i < builtLayers(); ++i )
                 stats += layer( i )->getRequiredMemory( contexts.stream );
 
-            stats += pooler()->getRequiredMemory( contexts.stream );
-            stats += multimodal()->getRequiredMemory( contexts.tokens );
+            stats += pooler()->getRequiredMemory( contexts.stream.withInstalledOutput( true ) );
+            stats += multimodal()->getRequiredMemory( contexts.tokens.withInstalledOutput( true ) );
+
+            if ( waitsInHost() )
+            {
+                stats.device_parameter_bytes = 0;
+
+                for ( const std::size_t bytes : pinnedHostBlocks( context ) )
+                    stats.host_state_bytes += bytes;
+            }
+
+            if ( !context.hasInstalledOutput() )
+                stats.device_state_bytes += occupiedDeviceBytes( blockBytes( context ), granularity );
 
             const dim_t patches = contexts.stream.inputShape()[ 1 ];
-            stats.device_state_bytes += occupiedDeviceBytes(
-                storageBytes<TPrecision>( WorkspaceType::elements( config_, patches ) ), granularity );
             stats.device_state_bytes += occupiedDeviceBytes( storageBytes<TensorDataType::INT32>( 2 * patches ), granularity );
 
             return this->foldParameterArena( stats, context );
@@ -275,31 +343,63 @@ namespace Mila::Dnn
         {
             validateBuildContext( context );
 
-            const Contexts contexts = childContexts( context );
             const auto device = this->getExecutionContext()->getDeviceId();
+            const std::size_t block_bytes = blockBytes( context );
+
+            if ( block_ == nullptr )
+                block_ = std::make_shared<DeviceArena>( std::make_unique<MR>( device.index ), block_bytes, this->getName() + ".block" );
+
+            if ( block_->capacity() < block_bytes )
+            {
+                throw std::logic_error( std::format( "GemmaVisionTower '{}': it computes in {} bytes, and the block lent to it has {}",
+                    this->getName(), block_bytes, block_->capacity() ) );
+            }
+
+            // Weights that wait in host memory have their places in the block, and the others are placed by the base.
+            const Contexts contexts = childContexts( waitsInHost() ? context.withParameterArena( block_ ) : context );
             const dim_t patches = contexts.stream.inputShape()[ 1 ];
 
-            block_ = std::make_unique<TensorType>(
-                device, shape_t{ WorkspaceType::elements( config_, patches ) }, this->getName() + ".workspace" );
-            workspace_ = WorkspaceType::over( *block_, config_, patches );
+            block_->restart();
+            computing_ = std::make_unique<TensorType>( device, shape_t{ WorkspaceType::elements( config_, patches ) },
+                this->getName() + ".workspace", block_ );
+            workspace_ = WorkspaceType::over( *computing_, config_, patches );
             positions_ = std::make_unique<IndexType>( device, shape_t{ patches, 2 }, this->getName() + ".positions" );
 
             patch_projection_ = patchProjection();
             patch_projection_->installSharedOutput( workspace_.stream );
-            patch_projection_->build( contexts.patches );
+            pooler_ = pooler();
+            pooler_->installSharedOutput( workspace_.pooled );
+            multimodal_ = multimodal();
+            multimodal_->installSharedOutputs( workspace_.pooled_normed, workspace_.soft_tokens );
 
-            for ( dim_t i = 0; i < config_.getNumLayers(); ++i )
+            for ( dim_t i = 0; i < builtLayers(); ++i )
             {
                 layers_.push_back( layer( i ) );
                 layers_.back()->installWorkspace( workspace_ );
-                layers_.back()->build( contexts.stream );
             }
 
-            pooler_ = pooler();
-            pooler_->build( contexts.stream );
+            const auto buildFront = [&] { patch_projection_->build( contexts.patches ); };
+            const auto buildLayer = [&]( dim_t i ) { layers_[ static_cast<std::size_t>( i ) ]->build( contexts.stream ); };
+            const auto buildEnd = [&]
+                {
+                    pooler_->build( contexts.stream );
+                    multimodal_->build( contexts.tokens );
+                };
 
-            multimodal_ = multimodal();
-            multimodal_->build( contexts.tokens );
+            if ( waitsInHost() )
+            {
+                parts_ = towerParts( contexts );
+                parts_.build( this->getExecutionContext(), *block_, computingBytes( contexts ), buildFront, buildLayer, buildEnd );
+
+                return;
+            }
+
+            buildFront();
+
+            for ( dim_t i = 0; i < builtLayers(); ++i )
+                buildLayer( i );
+
+            buildEnd();
         }
 
         void onTrainingModeChanging( TrainingMode training_mode ) override
@@ -317,8 +417,11 @@ namespace Mila::Dnn
         };
 
         GemmaVisionTowerConfig config_;
+        ImageWeightsPlacement placement_{ ImageWeightsPlacement::Device };
 
         std::shared_ptr<LinearType> patch_projection_{ nullptr };
+
+        // Every layer, or the two that the layers' weights take turns in.
         std::vector<std::shared_ptr<LayerType>> layers_;
         std::shared_ptr<PoolerType> pooler_{ nullptr };
         std::shared_ptr<MultimodalEmbedderType> multimodal_{ nullptr };
@@ -326,9 +429,14 @@ namespace Mila::Dnn
         // BF16 as the file has it: a vector for each column, then one for each row.
         std::vector<std::uint16_t> position_table_;
 
-        // What the layers compute in, and its slots.
-        std::unique_ptr<TensorType> block_{ nullptr };
+        // What the tower computes in at its front, and its slots there. The weights from host memory have their places after them.
+        std::shared_ptr<DeviceArena> block_{ nullptr };
+        bool block_is_lent_{ false };
+        std::unique_ptr<TensorType> computing_{ nullptr };
         WorkspaceType workspace_;
+
+        // The weights that wait in host memory, from onBuilding(); empty where they do not.
+        PartsType parts_;
 
         // Each patch's column and row.
         std::unique_ptr<IndexType> positions_{ nullptr };
@@ -360,12 +468,87 @@ namespace Mila::Dnn
             this->addComponent( std::make_shared<LinearType>( n + ".patch_proj",
                 LinearConfig( config_.getPatchDim(), config_.getEmbeddingDim() ).withBias( false ) ) );
 
-            for ( dim_t i = 0; i < config_.getNumLayers(); ++i )
+            for ( dim_t i = 0; i < builtLayers(); ++i )
                 this->addComponent( std::make_shared<LayerType>( std::format( "{}.layer_{}", n, i ), config_ ) );
 
             this->addComponent( std::make_shared<PoolerType>( n + ".pooler", config_ ) );
             this->addComponent( std::make_shared<MultimodalEmbedderType>( n + ".multimodal", config_.getEmbeddingDim(),
                 config_.getModelDim(), config_.getRMSNormEpsilon() ) );
+        }
+
+        [[nodiscard]] bool waitsInHost() const noexcept
+        {
+            return placement_ == ImageWeightsPlacement::Host;
+        }
+
+        [[nodiscard]] dim_t builtLayers() const noexcept
+        {
+            return waitsInHost() ? PartsType::builtLayers( config_.getNumLayers() ) : config_.getNumLayers();
+        }
+
+        std::size_t computingBytes( const Contexts& contexts ) const
+        {
+            return arenaPlacedBytes( storageBytes<TPrecision>( WorkspaceType::elements( config_, contexts.stream.inputShape()[ 1 ] ) ) );
+        }
+
+        /// The parts its weights wait in host memory as, or none where they stay on the device.
+        PartsType towerParts( const Contexts& contexts ) const
+        {
+            if ( !waitsInHost() )
+                return {};
+
+            return PartsType( PartsType::placedBytes( *patchProjection(), contexts.patches ),
+                PartsType::placedBytes( *layer( 0 ), contexts.stream ),
+                PartsType::placedBytes( *pooler(), contexts.stream ) + PartsType::placedBytes( *multimodal(), contexts.tokens ),
+                config_.getNumLayers() );
+        }
+
+        /// A tensor's name under this component, from its name in the weights file.
+        std::string nameInTower( const std::string& full_name ) const
+        {
+            if ( !full_name.starts_with( kWeightsPrefix ) )
+            {
+                throw std::runtime_error( std::format(
+                    "GemmaVisionTower '{}': tensor '{}' is not under '{}'; not a vision tower's weights file",
+                    this->getName(), full_name, kWeightsPrefix ) );
+            }
+
+            return full_name.substr( kWeightsPrefix.size() );
+        }
+
+        void loadTensor( const std::string& name, const Serialization::ITensorBlob& blob )
+        {
+            const auto last_dot = name.rfind( '.' );
+
+            if ( last_dot == std::string::npos )
+                loadParameter( name, blob );
+            else
+                this->findComponent( name.substr( 0, last_dot ) )->loadParameter( name.substr( last_dot + 1 ), blob );
+        }
+
+        /// Each name was found in the tower, so the count says whether every one of its weights came: the patch projection,
+        /// the position table, the pooler's two, the last norm and projection, and the layers'.
+        void requireEveryTensor( std::size_t loaded ) const
+        {
+            const std::size_t expected = static_cast<std::size_t>( 6 + config_.getNumLayers() * LayerType::kTensors );
+
+            if ( loaded != expected )
+            {
+                throw std::runtime_error( std::format(
+                    "GemmaVisionTower '{}': the weights file has {} of the tower's {} tensors", this->getName(), loaded, expected ) );
+            }
+        }
+
+        void loadIntoHost( WeightsReader& reader )
+        {
+            std::vector<std::pair<std::string, std::string>> names;
+
+            for ( const std::string& full_name : reader.getTensorNames() )
+                names.emplace_back( full_name, nameInTower( full_name ) );
+
+            requireEveryTensor( names.size() );
+            parts_.load( reader, names, this->getExecutionContext(),
+                [&]( const std::string& name, const Serialization::ITensorBlob& blob ) { loadTensor( name, blob ); } );
         }
 
         Contexts childContexts( const BuildContext& context ) const

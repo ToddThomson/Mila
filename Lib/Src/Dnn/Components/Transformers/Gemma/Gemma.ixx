@@ -55,6 +55,7 @@ import Dnn.TensorDataType;
 import Dnn.TensorDataTypeTraits;
 import Dnn.LanguageModelNetwork;
 import Dnn.PromptChunks;
+import Dnn.ImageWeightsPlacement;
 import Dnn.PreparedImage;
 import Dnn.PlacedImage;
 import Dnn.Component;
@@ -146,6 +147,10 @@ namespace Mila::Dnn
         /// Where an image can be read: where the prefill attends an image's tokens in both directions (setPrefillKeyBounds),
         /// CUDA's fused kernels in BF16. Metal's take no such bound yet, and it has no LayerNorm in FP16.
         static constexpr bool kImagesRun = TDeviceType == DeviceType::Cuda && TPrecision == TensorDataType::BF16;
+
+        /// Whether a vision tower's weights can wait in host memory between images.
+        static constexpr bool kImageWeightsWaitInHost =
+            kImagesRun && requires { typename DeviceTypeTraits<TDeviceType>::weight_staging; };
 
         /// Where a decode can take several tokens in a row, the verify of a draft.
         static constexpr bool kDecodesTokens = TDeviceType == DeviceType::Cuda || TDeviceType == DeviceType::Metal;
@@ -759,13 +764,15 @@ namespace Mila::Dnn
          * Before build(), on addImageEmbedder()'s terms.
          *
          * @param tower_config The tower's geometry, GemmaVisionTowerConfig::fromMetadata() of its weights.
+         * @param placement    Where its weights wait between images.
          */
-        void addVisionTower( const GemmaVisionTowerConfig& tower_config )
+        void addVisionTower( const GemmaVisionTowerConfig& tower_config,
+            ImageWeightsPlacement placement = ImageWeightsPlacement::Device )
             requires ( kImagesRun )
         {
             requireImagesFit( "addVisionTower", tower_config.getModelDim(), tower_config.getMaxTokens() );
 
-            vision_tower_ = std::make_shared<VisionTowerType>( this->getName() + ".vision_tower", tower_config );
+            vision_tower_ = std::make_shared<VisionTowerType>( this->getName() + ".vision_tower", tower_config, nullptr, placement );
 
             this->addComponent( vision_tower_ );
         }
@@ -780,6 +787,18 @@ namespace Mila::Dnn
                 image_embedder_->loadParameters( reader );
             else
                 throw std::logic_error( "GemmaTransformer::loadImageParameters: no image embedder or vision tower was added" );
+        }
+
+        /// The bytes of each allocation the vision tower pins: none without one, or where its weights are on the device.
+        [[nodiscard]] std::vector<std::size_t> hostImageBlocks( [[maybe_unused]] const BuildContext& context ) const
+        {
+            if constexpr ( kImagesRun )
+            {
+                if ( vision_tower_ != nullptr )
+                    return vision_tower_->pinnedHostBlocks( imageContext( context ) );
+            }
+
+            return {};
         }
 
         /// The shortest prefill chunk a plan may choose: an image's tokens, which one chunk holds whole; zero for any.
@@ -1025,7 +1044,7 @@ namespace Mila::Dnn
                     stats += image_embedder_->getRequiredMemory( imageContext( context ) );
 
                 if ( vision_tower_ != nullptr )
-                    stats += vision_tower_->getRequiredMemory( imageContext( context ) );
+                    stats += vision_tower_->getRequiredMemory( imageContext( context ).withInstalledOutput( context.isInferenceMode() ) );
             }
 
             const std::size_t granularity = context.getAllocationGranularity();
@@ -1037,7 +1056,7 @@ namespace Mila::Dnn
             if ( context.isInferenceMode() )
             {
                 stats.device_state_bytes +=
-                    GemmaBlockWorkspace<TDeviceType, TPrecision>::requiredBytes( config_, B, prefill_chunk, granularity );
+                    GemmaBlockWorkspace<TDeviceType, TPrecision>::requiredBytes( config_, B, prefill_chunk, granularity, towerBlockBytes( context ) );
                 stats.device_state_bytes += gqaWorkspaceBytes(
                     B, T, prefill_chunk, resolveScoreBlock( context.getPrefillScoreRows(), prefill_chunk ), granularity );
                 stats.device_state_bytes += PromptChunks<TDeviceType, TPrecision>::requiredBytes( B, prefill_chunk, config_.getModelDim(), granularity );
@@ -1177,7 +1196,7 @@ namespace Mila::Dnn
             // Allocated before the layer loop so each block (and its components) can
             // skip self-allocation at build.
             if ( context.isInferenceMode() )
-                allocateBlockWorkspace( B );
+                allocateBlockWorkspace( B, towerBlockBytes( context ) );
 
             blocks_.clear();
             blocks_.reserve( static_cast<std::size_t>(config_.getNumLayers()) );
@@ -1273,7 +1292,12 @@ namespace Mila::Dnn
                     image_embedder_->build( imageContext( context ) );
 
                 if ( vision_tower_ != nullptr )
+                {
+                    if ( context.isInferenceMode() )
+                        vision_tower_->installBlock( block_workspace_.block );
+
                     vision_tower_->build( imageContext( context ) );
+                }
             }
 
             if ( context.isInferenceMode() )
@@ -1742,11 +1766,23 @@ namespace Mila::Dnn
             return 0;
         }
 
-        void allocateBlockWorkspace( std::int64_t B )
+        /// The bytes the vision tower needs of the blocks' workspace, zero without one.
+        std::size_t towerBlockBytes( [[maybe_unused]] const BuildContext& context ) const
+        {
+            if constexpr ( kImagesRun )
+            {
+                if ( vision_tower_ != nullptr )
+                    return vision_tower_->blockBytes( imageContext( context ) );
+            }
+
+            return 0;
+        }
+
+        void allocateBlockWorkspace( std::int64_t B, std::size_t least )
         {
             block_workspace_ = makeGemmaBlockWorkspace<TDeviceType, TPrecision>(
                 config_, this->getExecutionContext()->getDeviceId(), B, prefill_chunk_size_,
-                this->getName() + ".block_ws." );
+                this->getName() + ".block_ws.", least );
         }
 
         void allocateAndWireGqaWorkspace( std::int64_t B, std::int64_t T_ctx )

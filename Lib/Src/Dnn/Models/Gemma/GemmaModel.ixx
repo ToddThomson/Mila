@@ -21,6 +21,7 @@ import Deployment.DeviceReadings;
 import Deployment.SpeculativeDecode;
 import Deployment.Request;
 import Deployment.Plan;
+import Deployment.PlanMerit;
 import Deployment.Plans;
 import Deployment.Refusal;
 import Deployment.RefusedError;
@@ -45,6 +46,7 @@ import Dnn.Components.MixtureOfExperts;
 import Dnn.GenerateParams;
 import Dnn.GenerationPause;
 import Dnn.DecodedImage;
+import Dnn.ImageWeightsPlacement;
 import Dnn.PreparedImage;
 import Dnn.PlacedImage;
 import Dnn.GenerateStatus;
@@ -59,6 +61,7 @@ import Compute.DeviceTypeTraits.Cpu;
 import Compute.CpuMemoryResource;
 #ifdef MILA_HAS_CUDA
 import Compute.DeviceTypeTraits.Cuda;
+import Compute.PinnableHostMemoryInfo;
 #endif
 import Compute.ExecutionContextFactory;
 import Compute.IExecutionContext;
@@ -917,12 +920,14 @@ namespace Mila::Dnn
          * One construction for both, so what the planner priced is what the load builds (Deployment.md 2.1). A draft
          * is checked by a multi-token decode, so selecting one raises the network's decode tokens to the draft and the
          * token before it.
+         *
+         * @param placement Where a vision tower's weights wait between images. An image embedder's stay on the device.
          */
         template<WeightQuantPolicy TWeightQuantization, KvCachePolicy TGlobalKvCachePolicy, GemmaFeedForward kFeedForward>
         static std::unique_ptr<ChassisTransformer<TWeightQuantization, TGlobalKvCachePolicy, kFeedForward>> constructNetwork(
             std::string_view caller, const WeightsMetadata& metadata, DeviceId device_id,
             const std::optional<SpeculativeDecode>& speculative_decode,
-            const std::optional<std::filesystem::path>& image_weights )
+            const std::optional<std::filesystem::path>& image_weights, ImageWeightsPlacement placement )
         {
             auto network = constructDecoder<TWeightQuantization, TGlobalKvCachePolicy, kFeedForward>(
                 caller, metadata, device_id, speculative_decode );
@@ -943,9 +948,19 @@ namespace Mila::Dnn
                 const WeightsMetadata& image_metadata = image_reader.getWeightsMetadata();
 
                 if ( image_metadata.architecture == GemmaVisionTowerConfig::kArchitecture )
-                    network->addVisionTower( GemmaVisionTowerConfig::fromMetadata( image_metadata ) );
-                else
-                    network->addImageEmbedder( GemmaImageEmbedderConfig::fromMetadata( image_metadata ) );
+                {
+                    network->addVisionTower( GemmaVisionTowerConfig::fromMetadata( image_metadata ), placement );
+
+                    return network;
+                }
+
+                if ( placement == ImageWeightsPlacement::Host )
+                {
+                    throw std::invalid_argument( std::format(
+                        "{}: an image embedder's weights are kept on the device, and the request keeps them in host memory", caller ) );
+                }
+
+                network->addImageEmbedder( GemmaImageEmbedderConfig::fromMetadata( image_metadata ) );
 
                 return network;
             }
@@ -989,12 +1004,50 @@ namespace Mila::Dnn
             }
         }
 
+        /// The better of the plans with a vision tower's weights in either place, where the request leaves that open.
         template<WeightQuantPolicy TWeightQuantization, KvCachePolicy TGlobalKvCachePolicy, GemmaFeedForward kFeedForward>
         static std::expected<Deployment::Plan, DeviceShortfall> planImpl(
             const std::filesystem::path& path,
             const Deployment::Request& request,
             DeviceId device_id,
             DeviceReadings& readings )
+        {
+            const auto planAt = [&]( ImageWeightsPlacement placement )
+                {
+                    return planWithImageWeightsAt<TWeightQuantization, TGlobalKvCachePolicy, kFeedForward>(
+                        path, request, device_id, readings, placement );
+                };
+
+            const auto readsWithTower = [&]
+                {
+                    return WeightsReader( *request.getImageWeights() ).getWeightsMetadata().architecture
+                        == GemmaVisionTowerConfig::kArchitecture;
+                };
+
+            if ( !request.getImageWeights() || request.getImageWeightsPlacement()
+                || !ChassisTransformer<TWeightQuantization, TGlobalKvCachePolicy, kFeedForward>::kImageWeightsWaitInHost
+                || !readsWithTower() )
+            {
+                return planAt( request.getImageWeightsPlacement().value_or( ImageWeightsPlacement::Device ) );
+            }
+
+            // Host memory first: where neither fits, its refusal says the least that would.
+            auto in_host = planAt( ImageWeightsPlacement::Host );
+            auto on_device = planAt( ImageWeightsPlacement::Device );
+
+            if ( on_device && ( !in_host || Deployment::PlanMerit::of( *on_device ) > Deployment::PlanMerit::of( *in_host ) ) )
+                return on_device;
+
+            return in_host;
+        }
+
+        template<WeightQuantPolicy TWeightQuantization, KvCachePolicy TGlobalKvCachePolicy, GemmaFeedForward kFeedForward>
+        static std::expected<Deployment::Plan, DeviceShortfall> planWithImageWeightsAt(
+            const std::filesystem::path& path,
+            const Deployment::Request& request,
+            DeviceId device_id,
+            DeviceReadings& readings,
+            ImageWeightsPlacement placement )
         {
             WeightsReader reader( path );
             const auto& metadata = reader.getWeightsMetadata();
@@ -1006,23 +1059,44 @@ namespace Mila::Dnn
             requireStoredTableMatches<typename ChassisTransformer<TWeightQuantization, TGlobalKvCachePolicy, kFeedForward>::TableQuantizationPolicy>(
                 "GemmaModel::planDeployment", path, reader );
 
-            if ( request.getImageWeights() && request.getImageWeightsPlacement() == ImageWeightsPlacement::Host )
-            {
-                throw std::invalid_argument(
-                    "GemmaModel::planDeployment: Gemma's image weights are kept on the device, and the request keeps them in host memory" );
-            }
-
             // Construction commits no device memory, but it creates the execution context, which holds some;
             // the reading is taken after it, as the load's build will find the device (Deployment.md 9).
             const auto network = constructNetwork<TWeightQuantization, TGlobalKvCachePolicy, kFeedForward>(
-                "GemmaModel::planDeployment", metadata, device_id, request.getSpeculativeDecode(), request.getImageWeights() );
+                "GemmaModel::planDeployment", metadata, device_id, request.getSpeculativeDecode(), request.getImageWeights(), placement );
 
-            return planOnDevice( *network, request, readings.of( device_id ),
-                network->getConfig().getMaxSequenceLength(), metadata, reader.getWeightQuantization() )
-                .transform( []( const Deployment::Plan& plan )
-                    {
-                        return plan.withLargestImageTokens( plan.imageWeights() ? Gemma::kMaximumImageTokens : 0 );
-                    } );
+            const DeviceReading reading = readings.of( device_id );
+            const auto planned = planOnDevice( *network, request, reading,
+                network->getConfig().getMaxSequenceLength(), metadata, reader.getWeightQuantization() );
+
+            if ( !planned || !planned->imageWeights() )
+                return planned;
+
+            const Deployment::Plan plan = planned->withLargestImageTokens( Gemma::kMaximumImageTokens )
+                .withImageWeightsPlacement( placement );
+            std::vector<std::size_t> pinned = network->hostImageBlocks( plan.buildContext() );
+
+            if ( pinned.empty() )
+                return plan;
+
+            // Beside them, the two buffers the load streams the largest file through. The tower's own file is not streamed.
+            std::size_t load_staging = reader.getStreamStagingBytes();
+
+            if ( request.getSpeculativeDecode() )
+                load_staging = std::max( load_staging, WeightsReader( request.getSpeculativeDecode()->draft_model ).getStreamStagingBytes() );
+
+            pinned.insert( pinned.end(), 2, load_staging / 2 );
+
+            const std::size_t needed = PinnableHostMemoryInfo::required( pinned );
+            const std::size_t available = hostBudget( request, reading );
+
+            // A system that does not say what can be pinned leaves the device's memory to decide alone.
+            if ( reading.reportsMemory() && reading.pinnable_host.total_bytes != 0 && needed > available )
+            {
+                return std::unexpected( DeviceShortfall::hostMemoryDoesNotFit(
+                    reading, request.getHeadroom(), plan.contextLength(), plan.footprint(), needed, available ) );
+            }
+
+            return plan.withPinnedHostBlocks( std::move( pinned ) );
         }
 
         template<WeightQuantPolicy TWeightQuantization, KvCachePolicy TGlobalKvCachePolicy, GemmaFeedForward kFeedForward>
@@ -1044,7 +1118,7 @@ namespace Mila::Dnn
                 "GemmaModel::load", path, reader );
 
             auto network = constructNetwork<TWeightQuantization, TGlobalKvCachePolicy, kFeedForward>(
-                "GemmaModel::load", metadata, plan.device(), plan.speculativeDecode(), plan.imageWeights() );
+                "GemmaModel::load", metadata, plan.device(), plan.speculativeDecode(), plan.imageWeights(), plan.imageWeightsPlacement() );
 
             network->build( plan.buildContext() );
 

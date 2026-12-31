@@ -41,6 +41,11 @@ namespace Mila::Dnn
         Slot gate_up;   // the feed-forward's gate and up projections, over second, third and fourth
         Slot gated;     // the gate times the up projection
 
+        // After the last layer only the stream is read, so what follows it is in the layers' slots, a row for each soft token.
+        Slot pooled;        // each token's patches averaged
+        Slot pooled_normed;
+        Slot soft_tokens;   // the tower's output, in the decoder's width
+
         /// The most patches the feed-forward takes at once, a quarter of the image's. It treats each patch alone, and taken
         /// in parts its wide projections fit where attention's queries, keys and values were.
         static dim_t feedForwardPatches( dim_t patches )
@@ -54,7 +59,8 @@ namespace Mila::Dnn
             const dim_t width = config.getEmbeddingDim();
 
             return 2 * width * patches
-                + std::max( 3 * width * patches, 3 * config.getHiddenDimension() * feedForwardPatches( patches ) );
+                + std::max( { 3 * width * patches, 3 * config.getHiddenDimension() * feedForwardPatches( patches ),
+                    width * patches + config.getModelDim() * ( patches / config.getPatchesPerToken() ) } );
         }
 
         /// @throws std::invalid_argument When the block is smaller than elements().
@@ -70,6 +76,7 @@ namespace Mila::Dnn
             const dim_t width = config.getEmbeddingDim();
             const dim_t hidden = config.getHiddenDimension();
             const dim_t part = feedForwardPatches( patches );
+            const dim_t tokens = patches / config.getPatchesPerToken();
             const auto slot = [&]( dim_t rows, dim_t slot_width, dim_t offset )
                 {
                     return std::make_shared<TensorType>( block.view( shape_t{ 1, rows, slot_width }, offset ) );
@@ -82,7 +89,10 @@ namespace Mila::Dnn
                 .third = slot( patches, width, 3 * width * patches ),
                 .fourth = slot( patches, width, 4 * width * patches ),
                 .gate_up = slot( part, 2 * hidden, 2 * width * patches ),
-                .gated = slot( part, hidden, 2 * width * patches + 2 * hidden * part ) };
+                .gated = slot( part, hidden, 2 * width * patches + 2 * hidden * part ),
+                .pooled = slot( tokens, width, width * patches ),
+                .pooled_normed = slot( tokens, width, 2 * width * patches ),
+                .soft_tokens = slot( tokens, config.getModelDim(), 3 * width * patches ) };
         }
     };
 }

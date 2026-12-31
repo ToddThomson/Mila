@@ -1195,9 +1195,10 @@ namespace Mila::Agents
             for ( const Conversation::Content::Part& part : std::views::reverse( turn.content.parts() ) )
             {
                 const auto* image = std::get_if<Conversation::Content::Image>( &part );
-                const bool answered = message != nullptr && std::ranges::find( message->parts(), part ) != message->parts().end();
+                const auto same = [ &part ]( const Conversation::Content::Part& other ) { return other == part; };
+                const bool answered = message != nullptr && std::ranges::any_of( message->parts(), same );
 
-                if ( image == nullptr || answered || std::ranges::find( carried, part ) != carried.end() )
+                if ( image == nullptr || answered || std::ranges::any_of( carried, same ) )
                 {
                     continue;
                 }

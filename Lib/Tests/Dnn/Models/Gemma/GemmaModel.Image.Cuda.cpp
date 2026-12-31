@@ -33,6 +33,7 @@ import Mila;
 namespace Mila::Tests::Dnn::Models::Gemma12b
 {
     using namespace Mila::Deployment;
+    using namespace Mila::Distribution;
 
     namespace
     {
@@ -224,20 +225,27 @@ namespace Mila::Tests::Dnn::Models::Gemma12b
         const auto tower = GemmaVisionTowerConfig().withPatchSize( 4 ).withAttention( 72, 1 ).withHiddenDimension( 96 )
             .withNumLayers( 2 ).withPositionCount( 24 ).withModelDim( tinyImageConfig().getModelDim() ).withMaxTokens( kTinyMaxPatches );
 
-        TinyGemma network( "tiny", Common::tinyGemmaConfig( kTinyContext ), Device::Cuda( 0 ) );
-        EXPECT_THROW( network.addVisionTower( GemmaVisionTowerConfig( tower ).withModelDim( 8 ) ), std::invalid_argument );
+        for ( const ImageWeightsPlacement placement : { ImageWeightsPlacement::Device, ImageWeightsPlacement::Host } )
+        {
+            SCOPED_TRACE( imageWeightsPlacementName( placement ) );
 
-        network.addVisionTower( tower );
-        EXPECT_THROW( network.addImageEmbedder( tinyImageConfig() ), std::logic_error ) << "one of the two";
-        EXPECT_EQ( network.shortestPrefillChunk(), kTinyMaxPatches );
+            TinyGemma network( "tiny", Common::tinyGemmaConfig( kTinyContext ), Device::Cuda( 0 ) );
+            EXPECT_THROW( network.addVisionTower( GemmaVisionTowerConfig( tower ).withModelDim( 8 ) ), std::invalid_argument );
 
-        const MemoryStats priced = network.getRequiredMemory( context );
-        network.build( context );
-        const MemoryStats built = network.getMemoryStats();
+            network.addVisionTower( tower, placement );
+            EXPECT_THROW( network.addImageEmbedder( tinyImageConfig() ), std::logic_error ) << "one of the two";
+            EXPECT_EQ( network.shortestPrefillChunk(), kTinyMaxPatches );
+            EXPECT_EQ( network.hostImageBlocks( context ).empty(), placement == ImageWeightsPlacement::Device );
 
-        EXPECT_EQ( priced.device_parameter_bytes, built.device_parameter_bytes );
-        EXPECT_EQ( priced.device_state_bytes, built.device_state_bytes );
-        EXPECT_EQ( priced.device_scratch_bytes, built.device_scratch_bytes );
+            const MemoryStats priced = network.getRequiredMemory( context );
+            network.build( context );
+            const MemoryStats built = network.getMemoryStats();
+
+            EXPECT_EQ( priced.device_parameter_bytes, built.device_parameter_bytes );
+            EXPECT_EQ( priced.device_state_bytes, built.device_state_bytes );
+            EXPECT_EQ( priced.device_scratch_bytes, built.device_scratch_bytes );
+            EXPECT_EQ( priced.host_state_bytes, built.host_state_bytes );
+        }
     }
 
     // Every image shows in the logits after it, and a text prompt reads as it does without an embedder.
@@ -467,6 +475,21 @@ namespace Mila::Tests::Dnn::Models::Gemma12b
         EXPECT_EQ( replyTo( *model, HuggingFaceReference::valuesIn<std::int32_t>( reference, "chat.prompt" ), std::vector{ image }, 40 ), expected );
     }
 
+    // The 12B's image embedder is a few megabytes with no tower to wait in host memory.
+    TEST_F( GemmaImageHuggingFaceCudaTests, AnEmbeddersWeightsAreNotKeptInHostMemory )
+    {
+        const Request request = Request().withContextLength( kContext ).withWeightQuantization( WeightQuantization::Q4_0 )
+            .withAllowedDevices( Device::Cuda( 0 ) ).withImageWeights( imageWeightsPath() );
+
+        const auto planned = GemmaBf16::planDeployment( weightsPath(), request );
+        ASSERT_TRUE( planned ) << planned.error().toString();
+        EXPECT_EQ( planned->best().imageWeightsPlacement(), ImageWeightsPlacement::Device );
+        EXPECT_TRUE( planned->best().pinnedHostBlocks().empty() );
+
+        EXPECT_THROW( ( void )GemmaBf16::planDeployment( weightsPath(), Request( request ).withImageWeightsPlacement( ImageWeightsPlacement::Host ) ),
+            std::invalid_argument );
+    }
+
     TEST_F( GemmaImageHuggingFaceCudaTests, AModelLoadedForTextRefusesAPicture )
     {
         GemmaModelConfig config( kContext );
@@ -497,6 +520,24 @@ namespace Mila::Tests::Dnn::Models::Gemma12b
             {
                 GTEST_SKIP() << "The model whole needs a 16 GB card";
             }
+        }
+
+        /// The deployment the library chooses for an application on this card, with its draft model where there is room.
+        static ChosenDeployment choose( Request request )
+        {
+            const SpeculativeDecode draft{ weights26BPath().parent_path() / "gemma4_26b_a4b_it_qat_drafter_int6_head.safetensors", 2 };
+
+            return chooseDeployment( request.withAllowedDevices( Device::Cuda( 0 ) ),
+                []( const Request& asked ) { return GemmaBf16::planDeployment( weights26BPath(), asked ); }, {}, draft );
+        }
+
+        static std::string describe( const Plan& plan )
+        {
+            return std::format( "context {}, chunk {}, {} cache, {}, {}, {} MiB pinned", plan.contextLength(), plan.prefillChunkRows(),
+                plan.kvCacheCompression() == KvCacheCompression::FP8 ? "FP8" : "uncompressed",
+                plan.speculativeDecode() ? "draft model" : "no draft model",
+                plan.imageWeights() ? std::format( "image weights in {}", imageWeightsPlacementName( plan.imageWeightsPlacement() ) ) : "no image weights",
+                plan.pinnedHostBytes() >> 20 );
         }
     };
 
@@ -542,28 +583,15 @@ namespace Mila::Tests::Dnn::Models::Gemma12b
         // The end of the turn stops a generation and is not given.
         std::erase( expected, 106 );
 
-        // The picture and its reply, and little more: with the tower whole on the card, a 16 GB one has no room for 1,024 tokens.
-        Request request;
-        request.withContextLength( 512 ).withWeightQuantization( WeightQuantization::Q4_0 )
-            .withAllowedDevices( Device::Cuda( 0 ) );
-        auto text_only = GemmaBf16::planDeployment( weights26BPath(), request );
-        auto with_images = GemmaBf16::planDeployment( weights26BPath(), request.withImageWeights( imageWeights26BPath() ) );
+        // Planned as the library chooses, which on a 16 GB card keeps the tower in host memory.
+        const ChosenDeployment chosen = choose( Request().withImageWeights( imageWeights26BPath() ) );
+        ASSERT_TRUE( chosen.plan.has_value() ) << chosen.account;
+        std::cout << describe( *chosen.plan ) << "\n";
 
-        ASSERT_TRUE( text_only ) << text_only.error().toString();
+        EXPECT_GE( chosen.plan->contextLength(), kAgenticContextLength );
+        EXPECT_EQ( chosen.plan->largestImageTokens(), Mila::Dnn::Gemma::kMaximumImageTokens );
 
-        if ( !with_images )
-        {
-            GTEST_SKIP() << with_images.error().toString();
-        }
-
-        std::cout << std::format( "the image weights add {:.1f} MiB to the plan\n",
-            ( static_cast<double>( with_images->best().footprint().totalDeviceBytes() )
-                - static_cast<double>( text_only->best().footprint().totalDeviceBytes() ) ) / ( 1024.0 * 1024.0 ) );
-        EXPECT_GE( with_images->best().prefillChunkRows(), 280 );
-
-        EXPECT_EQ( with_images->best().largestImageTokens(), Mila::Dnn::Gemma::kMaximumImageTokens );
-
-        auto model = GemmaBf16::load( weights26BPath(), with_images->best() );
+        auto model = GemmaBf16::load( weights26BPath(), *chosen.plan );
 
         EXPECT_TRUE( model->readsImages() );
 
@@ -595,53 +623,129 @@ namespace Mila::Tests::Dnn::Models::Gemma12b
         const auto prompt = HuggingFaceReference::valuesIn<std::int32_t>( capture, "chat.prompt" );
         const PreparedImage image = referenceImage( capture );
 
-        auto planned = GemmaBf16::planDeployment( weights26BPath(), Request().withContextLength( 512 )
-            .withWeightQuantization( WeightQuantization::Q4_0 ).withAllowedDevices( Device::Cuda( 0 ) )
-            .withImageWeights( imageWeights26BPath() ) );
-
-        if ( !planned )
+        for ( const ImageWeightsPlacement placement : { ImageWeightsPlacement::Device, ImageWeightsPlacement::Host } )
         {
-            GTEST_SKIP() << planned.error().toString();
-        }
+            // With the tower on the device, a 16 GB card has room for little more than the picture and its question.
+            const auto planned = GemmaBf16::planDeployment( weights26BPath(), Request().withContextLength( 512 )
+                .withWeightQuantization( WeightQuantization::Q4_0 ).withAllowedDevices( Device::Cuda( 0 ) )
+                .withImageWeights( imageWeights26BPath() ).withImageWeightsPlacement( placement ) );
 
-        auto model = GemmaBf16::load( weights26BPath(), planned->best() );
-        std::vector<double> with_picture;
-        std::vector<double> text;
-
-        for ( int run = 0; run <= kRuns; ++run )
-        {
-            // Another first pixel and another first word each run, so that no run finds the one before it in the caches.
-            std::vector<std::uint8_t> pixels( image.pixels().begin(), image.pixels().end() );
-            pixels.front() = static_cast<std::uint8_t>( run );
-            auto words = prompt;
-            std::ranges::replace( words, 258880, 236776 );
-            words[ 1 ] = 1000 + run;
-
-            const auto time = [&]( const std::vector<std::int32_t>& tokens, std::span<const PreparedImage> images )
-                {
-                    dim_t reused = 0;
-                    const auto start = std::chrono::steady_clock::now();
-                    ( void )replyTo( *model, tokens, images, 1, &reused );
-                    const std::chrono::duration<double, std::milli> elapsed = std::chrono::steady_clock::now() - start;
-                    EXPECT_LE( reused, 6 );
-
-                    return elapsed.count();
-                };
-
-            const double picture_ms = time( prompt, std::vector{ PreparedImage( image.columns(), image.rows(), std::move( pixels ) ) } );
-            const double text_ms = time( words, {} );
-
-            // The first run makes what the later ones reuse.
-            if ( run > 0 )
+            if ( !planned )
             {
-                with_picture.push_back( picture_ms );
-                text.push_back( text_ms );
+                std::cout << imageWeightsPlacementName( placement ) << ": " << planned.error().toString() << "\n";
+                continue;
             }
+
+            auto model = GemmaBf16::load( weights26BPath(), planned->best() );
+            std::vector<double> with_picture;
+            std::vector<double> text;
+
+            for ( int run = 0; run <= kRuns; ++run )
+            {
+                // Another first pixel and another first word each run, so that no run finds the one before it in the caches.
+                std::vector<std::uint8_t> pixels( image.pixels().begin(), image.pixels().end() );
+                pixels.front() = static_cast<std::uint8_t>( run );
+                auto words = prompt;
+                std::ranges::replace( words, 258880, 236776 );
+                words[ 1 ] = 1000 + run;
+
+                const auto time = [&]( const std::vector<std::int32_t>& tokens, std::span<const PreparedImage> images )
+                    {
+                        dim_t reused = 0;
+                        const auto start = std::chrono::steady_clock::now();
+                        ( void )replyTo( *model, tokens, images, 1, &reused );
+                        const std::chrono::duration<double, std::milli> elapsed = std::chrono::steady_clock::now() - start;
+                        EXPECT_LE( reused, 6 );
+
+                        return elapsed.count();
+                    };
+
+                const double picture_ms = time( prompt, std::vector{ PreparedImage( image.columns(), image.rows(), std::move( pixels ) ) } );
+                const double text_ms = time( words, {} );
+
+                // The first run makes what the later ones reuse.
+                if ( run > 0 )
+                {
+                    with_picture.push_back( picture_ms );
+                    text.push_back( text_ms );
+                }
+            }
+
+            std::ranges::sort( with_picture );
+            std::ranges::sort( text );
+            std::cout << std::format( "image weights in {}: {} tokens to the first token, medians of {}: a {} x {} picture and a question {:.1f} ms, "
+                "text {:.1f} ms\n", imageWeightsPlacementName( placement ), prompt.size(), kRuns, image.columns(), image.rows(),
+                with_picture[ kRuns / 2 ], text[ kRuns / 2 ] );
+        }
+    }
+
+    // Deployment.md 2.2: planned ready for pictures, the model writes text as it does planned for text alone, before it has read
+    // a picture and after.
+    TEST_F( GemmaVisionTowerHuggingFaceCudaTests, TextIsWrittenAsWithoutTheTower_26B )
+    {
+        const fs::path capture = imageReference26BPath();
+        const auto question = HuggingFaceReference::valuesIn<std::int32_t>( capture, "chat.prompt" );
+
+        // Text of the picture's own prompt, long enough to be read in chunks.
+        std::vector<std::int32_t> words = question;
+        std::ranges::replace( words, 258880, 236776 );
+        std::vector<std::int32_t> prompt = words;
+
+        while ( prompt.size() < 1500 )
+            prompt.insert( prompt.end(), words.begin() + 1, words.end() );
+
+        const ChosenDeployment text_only = choose( Request() );
+        const ChosenDeployment with_images = choose( Request().withImageWeights( imageWeights26BPath() ) );
+        ASSERT_TRUE( text_only.plan.has_value() ) << text_only.account;
+        ASSERT_TRUE( with_images.plan.has_value() ) << with_images.account;
+        std::cout << "for text alone: " << describe( *text_only.plan ) << "\nwith pictures: " << describe( *with_images.plan ) << "\n";
+
+        ASSERT_EQ( with_images.plan->prefillChunkRows(), text_only.plan->prefillChunkRows() );
+        EXPECT_EQ( with_images.plan->contextLength(), text_only.plan->contextLength() );
+        EXPECT_EQ( with_images.plan->kvCacheCompression(), text_only.plan->kvCacheCompression() );
+        EXPECT_EQ( with_images.plan->speculativeDecode().has_value(), text_only.plan->speculativeDecode().has_value() );
+
+        std::vector<std::int32_t> alone;
+
+        {
+            auto model = GemmaBf16::load( weights26BPath(), *text_only.plan );
+            alone = replyTo( *model, prompt, {}, 96 );
         }
 
-        std::ranges::sort( with_picture );
-        std::ranges::sort( text );
-        std::cout << std::format( "{} tokens to the first token, medians of {}: a {} x {} picture and a question {:.1f} ms, text {:.1f} ms\n",
-            prompt.size(), kRuns, image.columns(), image.rows(), with_picture[ kRuns / 2 ], text[ kRuns / 2 ] );
+        auto model = GemmaBf16::load( weights26BPath(), *with_images.plan );
+        EXPECT_EQ( replyTo( *model, prompt, {}, 96 ), alone );
+        EXPECT_FALSE( replyTo( *model, question, std::vector{ referenceImage( capture ) }, 8 ).empty() );
+        EXPECT_EQ( replyTo( *model, prompt, {}, 96 ), alone ) << "after a picture";
+    }
+
+    // Deployment.md 2.2: before it is installed, the package in Data/Hub is planned from its files' headers alone as it is
+    // from the files, its pictures among them.
+    TEST_F( GemmaVisionTowerHuggingFaceCudaTests, APublishedPackageIsPlannedWithItsPictures_26B )
+    {
+        const LocalDirectoryHub hub( weights26BPath().parent_path().parent_path() );
+        const auto published = PublishedModel::list( hub, "mila-llm" );
+        const auto model = std::ranges::find( published, "gemma-4-26b-a4b-it-q4_0", &PublishedModel::name );
+        ASSERT_NE( model, published.end() );
+        ASSERT_TRUE( model->manifest().has_value() );
+
+        if ( model->manifest()->file( kImageRole ) == nullptr )
+            GTEST_SKIP() << "The package carries no image weights.";
+
+        const fs::path store = fs::path( ::testing::TempDir() ) / "mila-published-pictures-26b";
+        fs::remove_all( store );
+
+        // The whole device, so that both plans are made against the same memory.
+        const Request asked = Request().withAllowedDevices( Device::Cuda( 0 ) ).withWholeDeviceMemory()
+            .withKvCacheCompression( KvCacheCompression::FP8 );
+        const auto from_headers = ModelHandle::planFor( *model, asked, hub, ModelStore( store ) );
+        const auto from_files = GemmaBf16::planDeployment( weights26BPath(), Request( asked ).withImageWeights( imageWeights26BPath() ) );
+        ASSERT_TRUE( from_headers && from_files );
+
+        EXPECT_EQ( from_headers->best().largestImageTokens(), Mila::Dnn::Gemma::kMaximumImageTokens );
+        EXPECT_EQ( from_headers->best().imageWeightsPlacement(), from_files->best().imageWeightsPlacement() );
+        EXPECT_EQ( from_headers->best().contextLength(), from_files->best().contextLength() );
+        EXPECT_EQ( from_headers->best().prefillChunkRows(), from_files->best().prefillChunkRows() );
+
+        fs::remove_all( store );
     }
 }

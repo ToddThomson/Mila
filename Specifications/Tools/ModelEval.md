@@ -574,7 +574,7 @@ answers it, for one pair: the 2.82-bit Qwen 3.8 27B at 12 GB, its FP4 build at 1
   8.2, G2).
 - **On the 16 GB card:** Qwen 3.8 27B FP4 holds 32,768 with an FP8 cache, the 2.82-bit build 74,752; the 26B-A4B
   at Q4_0 left Claude Code about 7,000 tokens of working room. Only the 2.82-bit Qwen reached the 64K agentic
-  minimum among models of 26B or more. *Since then* the 26B-A4B plans 75,776 with an FP8 cache and Qwen 4 35B-A3B 262,144 with its
+  minimum among models of 26B or more. *Since then* the 26B-A4B plans 83,968 with an FP8 cache and Qwen 4 35B-A3B 262,144 with its
   experts split between the card and host memory, and Qwen 3.8 is deprecated.
 - **Not measured:** whether any smaller model -- Gemma 4 12B, Llama 3.1 8B -- is good enough as an agent at 64K, or
   any smaller model at higher precision against a larger one at low bits, on the same tasks.

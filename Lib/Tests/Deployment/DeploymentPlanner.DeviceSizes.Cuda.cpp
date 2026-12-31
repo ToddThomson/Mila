@@ -142,11 +142,16 @@ namespace Mila::Tests::Deployment
                 GTEST_SKIP() << "No CUDA device available";
         }
 
-        static Choose gemma()
+        static Choose gemma( bool reads_images = false )
         {
-            return []( DeviceReadings& readings )
+            return [reads_images]( DeviceReadings& readings )
             {
-                return chooseDeployment( Request{}.withAllowedDevices( Device::Cuda( 0 ) ), [&]( const Request& asked )
+                Request request = Request{}.withAllowedDevices( Device::Cuda( 0 ) );
+
+                if ( reads_images )
+                    request.withImageWeights( gemmaImageWeights() );
+
+                return chooseDeployment( request, [&]( const Request& asked )
                     {
                         return GemmaModel<DeviceType::Cuda, TensorDataType::BF16>::planDeployment( gemmaWeights(), asked, readings );
                     }, {}, SpeculativeDecode{ gemmaDrafter(), 2 } );
@@ -173,6 +178,11 @@ namespace Mila::Tests::Deployment
         static fs::path gemmaWeights()
         {
             return hubFile( "gemma-4-26b-a4b-it-q4_0", "gemma4_26b_a4b_it_q4_0.safetensors" );
+        }
+
+        static fs::path gemmaImageWeights()
+        {
+            return fs::path( TEST_DATA_DIR ) / "Models" / "Gemma" / "gemma4_26b_a4b_it_qat_image_bf16.safetensors";
         }
 
         static fs::path gemmaDrafter()
@@ -202,6 +212,60 @@ namespace Mila::Tests::Deployment
             GTEST_SKIP() << "Not present: " << gemmaWeights().string();
 
         expectNoLessWithMoreMemory( 0, gemma() );
+    }
+
+    TEST_F( DeploymentPlannerDeviceSizesCudaTests, Gemma4_26B_WithImages_MoreMemoryPlansNoLess )
+    {
+        if ( !fs::exists( gemmaWeights() ) || !fs::exists( gemmaDrafter() ) || !fs::exists( gemmaImageWeights() ) )
+            GTEST_SKIP() << "Not present: " << gemmaWeights().string() << " or " << gemmaImageWeights().string();
+
+        expectNoLessWithMoreMemory( 0, gemma( true ) );
+    }
+
+    // Deployment.md 2.2: the tower computes in the blocks' workspace, so reading images costs a plan what that is short of the
+    // tower's 105 MiB: nothing from a chunk of 1,024 rows, and nearly all of it at the shortest chunk. Its table of patch
+    // positions is one small allocation of its own. So a device always plans at least what one with 128 MiB less plans for text.
+    TEST_F( DeploymentPlannerDeviceSizesCudaTests, Gemma4_26B_ImagesCostOnlyWhatTheWorkspaceIsShort )
+    {
+        if ( !fs::exists( gemmaWeights() ) || !fs::exists( gemmaDrafter() ) || !fs::exists( gemmaImageWeights() ) )
+            GTEST_SKIP() << "Not present: " << gemmaWeights().string() << " or " << gemmaImageWeights().string();
+
+        int same = 0;
+        int compared = 0;
+
+        for ( std::size_t free_mib = 12 * 1024; free_mib <= kMostFreeMiB; free_mib += 4 * kStepMiB )
+        {
+            SCOPED_TRACE( std::format( "{} MiB free", free_mib ) );
+            DeviceReadings readings = readingsOf( free_mib * kMiB, 0 );
+            DeviceReadings less = readingsOf( ( free_mib - 128 ) * kMiB, 0 );
+            const std::optional<Plan> images = gemma( true )( readings ).plan;
+            const std::optional<Plan> text = gemma()( readings ).plan;
+            const std::optional<Plan> text_with_less = gemma()( less ).plan;
+
+            if ( images )
+                EXPECT_EQ( images->largestImageTokens(), Mila::Dnn::Gemma::kMaximumImageTokens );
+
+            if ( text_with_less )
+            {
+                ASSERT_TRUE( images.has_value() );
+                EXPECT_GE( worthOf( *images ), worthOf( *text_with_less ) ) << describe( images ) << "; " << describe( text_with_less );
+            }
+
+            if ( !text )
+                continue;
+
+            ++compared;
+
+            if ( images && images->contextLength() == text->contextLength() && images->prefillChunkRows() == text->prefillChunkRows()
+                && images->kvCacheCompression() == text->kvCacheCompression()
+                && images->speculativeDecode().has_value() == text->speculativeDecode().has_value() )
+                ++same;
+            else
+                std::cout << std::format( "[sizes] {:>6} MiB free: {}; for text alone {}\n", free_mib, describe( images ), describe( text ) );
+        }
+
+        std::cout << std::format( "[sizes] the same plan with images as without at {} of {} sizes\n", same, compared );
+        EXPECT_GT( compared, 0 );
     }
 
     // From the first plan there is to a full chunk at the agentic depth, every size printed: where other programs' use of

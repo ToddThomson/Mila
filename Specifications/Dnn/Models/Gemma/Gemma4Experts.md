@@ -7,8 +7,8 @@ figure is marked measured, replayed (a recording run through a rule, no model ru
 
 ## 1. The need
 
-The 26B-A4B needs a card that holds all of it. On a 16 GB card that leaves 75,776 tokens of context and no room for its draft
-model, its vision tower at BF16 (1.15 GB) would take more than all of that context, and on a 12 GB card the model does not load. Its expert bank can be held
+The 26B-A4B needs a card that holds all of it. On a 16 GB card that leaves 83,968 tokens of context and no room for its draft
+model, and on a 12 GB card the model does not load. Its vision tower costs it nothing there: the weights wait in host memory, and it computes in the decoder's workspace (`Gemma4Modality.md` 4.1). Its expert bank can be held
 partly in pinned host memory, as Qwen 4's is. The planner decides how much for each machine, and the person sets nothing.
 
 ## 2. What it is worth
@@ -20,22 +20,22 @@ expert out of every layer frees 100.4 MB, less 6.7 MB for the two staging slots:
 
 | Free to Mila | Context | Model alone | Tower on the card | Tower a layer at a time | Draft model | Draft model, tower on the card | Draft model, tower a layer at a time |
 |---|---|---|---|---|---|---|---|
-| 16 GB card, 15.90 GB | 75,776 | 128 | 115 | 126 | 122 | 109 | 120 |
-| 16 GB card, 15.90 GB | 98,304 | 125 | 112 | 124 | 119 | 107 | 118 |
-| 12 GB card, 10.94 GB | 65,536 | 76 | 63 | 74 | 70 | 57 | 69 |
-| 12 GB card with no screen on it, 11.96 GB | 65,536 | 87 | 74 | 85 | 81 | 68 | 79 |
+| 16 GB card, 15.90 GB | 75,776 | 128 | 116 | 128 | 123 | 111 | 123 |
+| 16 GB card, 15.90 GB | 98,304 | 126 | 114 | 126 | 120 | 108 | 120 |
+| 12 GB card, 10.94 GB | 65,536 | 77 | 65 | 77 | 71 | 59 | 71 |
+| 12 GB card with no screen on it, 11.96 GB | 65,536 | 88 | 75 | 88 | 82 | 70 | 82 |
 | 24 GB card, 24.56 GB | 262,144, uncompressed cache | 128 | 128 | 128 | 128 | 128 | 128 |
 | 32 GB card, 33.00 GB | the same | 128 | 128 | 128 | 128 | 128 | 128 |
 | 48 GB card, 50.33 GB | the same | 128 | 128 | 128 | 128 | 128 | 128 |
 
-The inputs: the planner's own price of the whole model, 15.79 GB at 65,536 tokens with that cache and chunk (2026-12-28); 10,320 bytes a
-token after that; 0.53 GB for the draft model, the planner's price too; for the tower at BF16 1.15 GB, or 81 MB for two layers' room, with 61 MB of
-working memory for a picture of 280 tokens (`Gemma4Modality.md` 4.1). The 12 GB card is the RTX 4070 with 969 MiB in use, less the 0.92 GB the
+The inputs: the planner's own price of the whole model, 15.69 GB at 65,536 tokens with that cache and chunk (15.79 on 2026-12-28, less the 0.10 its workspace gave back on 2026-12-31); 10,320 bytes a
+token after that; 0.53 GB for the draft model, the planner's price too; for the tower at BF16 1.15 GB on the card, and nothing a layer at a time, since the workspace holds what it computes in and two layers'
+weights (`Gemma4Modality.md` 4.1). The 12 GB card is the RTX 4070 with 969 MiB in use, less the 0.92 GB the
 5060 Ti loses to a process; the 24, 32 and 48 GB cards are taken to lose what the 5060 Ti does, 1,140 MiB. Mila has run on none of those three,
 and their speed is not measured.
 
-- **On 16 GB the split is small**: up to 10 experts of 128 with the tower a layer at a time, 1.0 GB pinned beside the tower's 1.15.
-- **On 12 GB the model alone keeps 59% on the card, 5.2 GB pinned.**
+- **On 16 GB the split is small**: up to 8 experts of 128 with the tower a layer at a time, 0.8 GB pinned beside the tower's two buffers of 81 MB.
+- **On 12 GB the model alone keeps 60% on the card, 5.1 GB pinned.**
 - **From 24 GB there is nothing to split.** The longest context, the uncompressed cache, the draft model and the tower fit together with 2.3 GB left.
 
 **Hit rates** (*replayed* 2026-12-29 from ten tasks recorded that day, section 5: 15,596 decode steps). Each task is ranked by the other nine, so none is ranked by itself;
@@ -50,6 +50,8 @@ trading is `CudaExpertTrader`'s rule, each trade taken to land at once:
 | 107 (16 GB, 262,144 tokens, the model alone) | 99.1% | 99.6% | 98.8% | 1.1 |
 | 114 (16 GB, 131,072, draft model, tower a layer at a time) | 99.7% | 99.8% | 99.5% | 0.4 |
 | 118 (16 GB, 98,304, the same) | 99.9% | 99.9% | 99.7% | 0.2 |
+
+The counts were chosen before the workspace gave back its 0.10 GB, and the table above has one to three experts more in each place, so these rates are the least to expect.
 
 The worst task at every size is the answer written from a tool's result, a reply of 265 tokens. **On 16 GB the ranking alone is enough**, so what a split costs there is reading, not writing. The recordings of
 2026-10-06, three greedy replies of 513 tokens, gave 94.2% at 72 with trading and 75.8% without: more tasks make a better ranking.
@@ -75,16 +77,16 @@ reading.
 1. The context goes to the model's measured depth and no further: 98,304 tokens with the FP8 cache, on what is measured. **The measured depth is built first or with this.**
    Without it the planner would trade experts for context up to 262,144, past where the model recalls reliably (78 of 96 at the weakest depth at 131,072).
 2. The fewest experts move that make room for that context, the 1,024-row chunk, the draft model and a normal image. The tower passes
-   through the device a layer at a time (`../../../Deployment/Deployment.md` 2.2), so it moves two where it would have moved thirteen, and none once it shares the decoder's workspace.
+   through the decoder's workspace a layer at a time (`../../../Deployment/Deployment.md` 2.2), so it moves none, where it would have moved twelve.
 3. A plan that holds all of that with the model whole names no expert count, and no slot, trader or host row is built.
 4. Hold pinned memory to the host budget, as Qwen 4's plan does (`../../../Deployment/Deployment.md` 3.7).
 
 **Why not whole first,** the rule of 2026-12-28. It kept every expert on the card and took what context was left: 75,776 tokens on 16 GB, no draft model, and no room for the tower. The model
 writes at about 100 tokens a second with 64K loaded, and a master needs 45, so whole first saved speed there is plenty of and paid in context. By the table above, 98,304 tokens
-cost three experts of 128, and with the draft model and the tower a layer at a time, ten. Qwen 4 writes 55 tokens a second after a prompt of 65,200 with 96 of its 256 experts on the
+cost two experts of 128, and with the draft model and the tower a layer at a time, eight. Qwen 4 writes 55 tokens a second after a prompt of 65,200 with 96 of its 256 experts on the
 same card (`../Qwen4/Qwen4-MoE.md` 9, decision 7).
 
-**What it costs is reading.** With ten experts of each layer in host memory a chunk copies 1.0 GB, 42 ms at 24 GB/s beside about 190 ms of computing, so up to about a fifth slower
+**What it costs is reading.** With eight experts of each layer in host memory a chunk copies 0.8 GB, 33 ms at 24 GB/s beside about 190 ms of computing, so up to about a sixth slower
 where the copy is not hidden (*arithmetic*). Reading and writing rates at several splits, with a long conversation loaded, are measured before the rule ships.
 
 - **The draft model** is left out on 16 GB today because it would shorten the context. The one order that plans are compared by (`../../../Deployment/Deployment.md`
@@ -160,8 +162,8 @@ Steps 3 to 6 come after Qwen 4's vision tower (`../Qwen4/Qwen4-MoE.md` 2.1), and
 2. The recorder, the report and the recording, *done* 2026-12-29; then the reading time on the 4070, and the decision on 12 GB.
 3. Qwen 4's code moved to the shared place, with nothing else changed.
 4. Gemma on it, on 16 GB, with the measured depth; then the draft model beside it.
-5. The tower a layer at a time.
-6. The shared workspace of `../../../Deployment/Deployment.md` 2.2, for this model and Qwen 4. It gives back about two experts a layer here, and six of 256 on Qwen 4.
+5. The tower a layer at a time, *done* 2026-12-31.
+6. The shared workspace of `../../../Deployment/Deployment.md` 2.2, for this model and Qwen 4, *done* 2026-12-30 for Qwen 4 and 2026-12-31 here, where it gives back one expert a layer and the tower costs none.
 
 12 GB, if step 2 says so, and the package's ranking file, come after step 4.
 

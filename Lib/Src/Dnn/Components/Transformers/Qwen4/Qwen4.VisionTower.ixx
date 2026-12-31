@@ -22,6 +22,7 @@ import Dnn.ComponentType;
 import Dnn.CompositeComponent;
 import Dnn.Components.Linear;
 import Dnn.Components.Qwen4VisionTowerWorkspace;
+import Dnn.Components.VisionTowerParts;
 import Compute.Device;
 import Compute.DeviceAllocation;
 import Compute.DeviceArena;
@@ -37,20 +38,6 @@ namespace Mila::Dnn
     using namespace Mila::Dnn::Compute;
     using namespace Mila::Dnn::Serialization;
 
-    // What copies a tower's weights from host memory as it computes, void on a device whose memory is the host's.
-    template<DeviceType TDeviceType>
-    struct WeightStagingOf
-    {
-        using type = void;
-    };
-
-    template<DeviceType TDeviceType>
-        requires requires { typename DeviceTypeTraits<TDeviceType>::weight_staging; }
-    struct WeightStagingOf<TDeviceType>
-    {
-        using type = typename DeviceTypeTraits<TDeviceType>::weight_staging;
-    };
-
     /**
      * @brief Turns one image into soft tokens for the decoder (Qwen4-MoE.md 2.1).
      *
@@ -63,9 +50,8 @@ namespace Mila::Dnn
      * alone. The grid of learned positions stays in host memory, where it is stretched over each image's own grid.
      *
      * It computes in one block of memory, its own or one lent by a decoder that has it idle until the prompt is read
-     * (installBlock). With its weights in host memory (ImageWeightsPlacement::Host) the block also has room for two layers'
-     * weights. The layers take turns there, one computing while the next one's weights arrive, so only two of them are
-     * built; the merger comes last and lies over both.
+     * (installBlock). With its weights in host memory (ImageWeightsPlacement::Host) the block also has room for the places they
+     * take turns in (VisionTowerParts), and only two of the layers are built.
      */
     export template<DeviceType TDeviceType, TensorDataType TPrecision>
         requires PrecisionSupportedOnDevice<TPrecision, TDeviceType>
@@ -82,6 +68,7 @@ namespace Mila::Dnn
         using LayerType = Qwen4VisionLayer<TDeviceType, TPrecision>;
         using MergerType = Qwen4VisionMerger<TDeviceType, TPrecision>;
         using WorkspaceType = Qwen4VisionTowerWorkspace<TDeviceType, TPrecision>;
+        using PartsType = VisionTowerParts<TDeviceType>;
 
         /**
          * @param name     The component's name, whatever the weights file names its tensors under.
@@ -94,7 +81,7 @@ namespace Mila::Dnn
             ImageWeightsPlacement placement = ImageWeightsPlacement::Device )
             : CompositeComponentBase( name ), config_( config ), placement_( placement )
         {
-            if ( waitsInHost() && !kStagesWeights )
+            if ( waitsInHost() && !PartsType::kCanWaitInHost )
             {
                 throw std::invalid_argument( std::format(
                     "Qwen4VisionTower '{}': {} has no memory apart from the host's", name, deviceTypeToString( TDeviceType ) ) );
@@ -136,18 +123,14 @@ namespace Mila::Dnn
             validateBuildContext( context );
 
             const Contexts contexts = childContexts( context );
-            const std::size_t computing = computingBytes( contexts );
 
-            return waitsInHost() ? computing + stagedParts( contexts ).total : computing;
+            return computingBytes( contexts ) + towerParts( contexts ).deviceBytes();
         }
 
         /// The bytes of each allocation it pins: the two buffers its weights pass through, where they wait in host memory.
         [[nodiscard]] std::vector<std::size_t> pinnedHostBlocks( const BuildContext& context ) const
         {
-            if ( !waitsInHost() )
-                return {};
-
-            return std::vector<std::size_t>( 2, stagedParts( childContexts( context ) ).layer );
+            return towerParts( childContexts( context ) ).pinnedHostBlocks();
         }
 
         /**
@@ -184,35 +167,16 @@ namespace Mila::Dnn
             // The host tensors end with this call.
             context->synchronize();
 
-            try
-            {
-                if constexpr ( kStagesWeights )
+            return parts_.readImage( [&]() -> TensorType&
                 {
-                    if ( staging_ )
-                        staging_->begin();
-                }
+                    auto& stream = parts_.withFront( [&]() -> TensorType& { return patch_projection_->forward( device_pixels ); } );
+                    add( stream, device_vectors, stream, context );
 
-                auto& stream = withPart( 0, [&]() -> TensorType& { return patch_projection_->forward( device_pixels ); } );
-                add( stream, device_vectors, stream, context );
+                    for ( std::size_t i = 0; i < static_cast<std::size_t>( config_.getNumLayers() ); ++i )
+                        parts_.withLayer( i, [&] { layers_[ i % layers_.size() ]->forward( stream, positions ); } );
 
-                const std::size_t layers = static_cast<std::size_t>( config_.getNumLayers() );
-
-                for ( std::size_t i = 0; i < layers; ++i )
-                    withPart( 1 + i, [&] { layers_[ i % layers_.size() ]->forward( stream, positions ); } );
-
-                return withPart( 1 + layers, [&]() -> TensorType& { return merger_->forward( stream ); } );
-            }
-            catch ( ... )
-            {
-                // A copy still on its way would land in what the block is used for next.
-                if constexpr ( kStagesWeights )
-                {
-                    if ( staging_ )
-                        staging_->drain();
-                }
-
-                throw;
-            }
+                    return parts_.withEnd( [&]() -> TensorType& { return merger_->forward( stream ); } );
+                } );
         }
 
         /// The name every tensor in a tower's weights file is under (Tools/Converters/Qwen4/convert_image.py).
@@ -300,7 +264,9 @@ namespace Mila::Dnn
             if ( waitsInHost() )
             {
                 stats.device_parameter_bytes = 0;
-                stats.host_state_bytes += pinned_bytes_;
+                
+                for ( const std::size_t bytes : parts_.pinnedHostBlocks() )
+                    stats.host_state_bytes += bytes;
             }
 
             if ( block_ != nullptr && !block_is_lent_ )
@@ -412,7 +378,11 @@ namespace Mila::Dnn
 
             if ( waitsInHost() )
             {
-                buildStagedParts( contexts );
+                parts_ = towerParts( contexts );
+                parts_.build( this->getExecutionContext(), *block_, computingBytes( contexts ),
+                    [&] { patch_projection_->build( contexts.patches ); },
+                    [&]( dim_t i ) { layers_[ static_cast<std::size_t>( i ) ]->build( contexts.stream ); },
+                    [&] { merger_->build( contexts.stream ); } );
 
                 return;
             }
@@ -432,24 +402,10 @@ namespace Mila::Dnn
         }
 
     private:
-        using StagingOrVoid = typename WeightStagingOf<TDeviceType>::type;
-        using StagingType = std::conditional_t<std::is_void_v<StagingOrVoid>, int, StagingOrVoid>;
-
-        static constexpr bool kStagesWeights = !std::is_void_v<StagingOrVoid>;
-
         struct Contexts
         {
             BuildContext patches;
             BuildContext stream;
-        };
-
-        /// The bytes of the parts that pass through the block's end, from host memory.
-        struct StagedParts
-        {
-            std::size_t patches;
-            std::size_t layer;
-            std::size_t merger;
-            std::size_t total;  // what they take turns in
         };
 
         /// Where one row or column of an image falls on the grid of positions: between two of its lines.
@@ -478,9 +434,8 @@ namespace Mila::Dnn
         std::unique_ptr<TensorType> computing_{ nullptr };
         WorkspaceType workspace_;
 
-        // The weights that wait in host memory, in parts: the patch projection, each layer, the merger. Null where they do not.
-        std::unique_ptr<StagingType> staging_{ nullptr };
-        std::size_t pinned_bytes_{ 0 };
+        // The weights that wait in host memory, from onBuilding(); empty where they do not.
+        PartsType parts_;
 
         // Each patch's row and column, the order Qwen's rotary embedding takes them in.
         std::unique_ptr<IndexType> positions_{ nullptr };
@@ -520,7 +475,7 @@ namespace Mila::Dnn
 
         [[nodiscard]] dim_t builtLayers() const noexcept
         {
-            return waitsInHost() ? std::min<dim_t>( 2, config_.getNumLayers() ) : config_.getNumLayers();
+            return waitsInHost() ? PartsType::builtLayers( config_.getNumLayers() ) : config_.getNumLayers();
         }
 
         std::size_t computingBytes( const Contexts& contexts ) const
@@ -528,94 +483,15 @@ namespace Mila::Dnn
             return arenaPlacedBytes( storageBytes<TPrecision>( WorkspaceType::elements( config_, contexts.stream.inputShape()[ 1 ] ) ) );
         }
 
-        StagedParts stagedParts( const Contexts& contexts ) const
+        /// The parts its weights wait in host memory as, or none where they stay on the device.
+        PartsType towerParts( const Contexts& contexts ) const
         {
-            // Granularity zero: only the placed bytes are read, and they are not rounded.
-            const auto placed = []( const auto& component, const BuildContext& context )
-                {
-                    return component->getRequiredMemory( context.withAllocationGranularity( 0 ).withParametersInArena()
-                        .withInstalledOutput( true ) ).device_parameter_bytes;
-                };
+            if ( !waitsInHost() )
+                return {};
 
-            StagedParts parts{ placed( patchProjection(), contexts.patches ), placed( layer( 0 ), contexts.stream ),
-                placed( merger(), contexts.stream ), 0 };
-            parts.total = std::max( parts.layer + std::max( parts.layer, parts.patches ), parts.merger );
-
-            return parts;
-        }
-
-        /// Build each part in its place at the block's end: the patch projection where the second layer comes after it, the
-        /// even and the odd layers in turn, the merger over both.
-        void buildStagedParts( const Contexts& contexts )
-        {
-            if constexpr ( kStagesWeights )
-            {
-                const StagedParts parts = stagedParts( contexts );
-                const std::size_t first_place = computingBytes( contexts );
-
-                staging_ = std::make_unique<StagingType>( this->getExecutionContext(), parts.layer );
-                pinned_bytes_ = StagingType::pinnedBytes( parts.layer );
-
-                const auto addPart = [&]( std::size_t place, std::size_t bytes )
-                    {
-                        block_->restart( place );
-                        staging_->addPart( block_->place( bytes, "a part of the tower's weights" ), bytes );
-                    };
-
-                const auto buildAt = [&]( auto& component, std::size_t place, std::size_t bytes, const BuildContext& context )
-                    {
-                        block_->restart( place );
-                        component->build( context );
-
-                        if ( block_->usedBytes() != place + bytes )
-                        {
-                            throw std::logic_error( std::format( "Qwen4VisionTower: '{}' priced {} bytes of weights and placed {}",
-                                component->getName(), bytes, block_->usedBytes() - place ) );
-                        }
-                    };
-
-                buildAt( patch_projection_, first_place + parts.layer, parts.patches, contexts.patches );
-                addPart( first_place + parts.layer, parts.patches );
-
-                for ( std::size_t i = 0; i < layers_.size(); ++i )
-                    buildAt( layers_[ i ], first_place + i * parts.layer, parts.layer, contexts.stream );
-
-                for ( std::size_t i = 0; i < static_cast<std::size_t>( config_.getNumLayers() ); ++i )
-                    addPart( first_place + i % layers_.size() * parts.layer, parts.layer );
-
-                buildAt( merger_, first_place, parts.merger, contexts.stream );
-                addPart( first_place, parts.merger );
-            }
-        }
-
-        /// Compute with a part's weights, once they are in their place.
-        template<typename TCompute>
-        decltype( auto ) withPart( [[maybe_unused]] std::size_t part, TCompute&& compute )
-        {
-            if constexpr ( kStagesWeights )
-            {
-                if ( staging_ )
-                {
-                    staging_->acquire( part );
-
-                    if constexpr ( std::is_void_v<std::invoke_result_t<TCompute>> )
-                    {
-                        compute();
-                        staging_->release( part );
-
-                        return;
-                    }
-                    else
-                    {
-                        auto& result = compute();
-                        staging_->release( part );
-
-                        return static_cast<std::invoke_result_t<TCompute>>( result );
-                    }
-                }
-            }
-
-            return compute();
+            return PartsType( PartsType::placedBytes( *patchProjection(), contexts.patches ),
+                PartsType::placedBytes( *layer( 0 ), contexts.stream ), PartsType::placedBytes( *merger(), contexts.stream ),
+                config_.getNumLayers() );
         }
 
         /// A tensor's name under this component, from its name in the weights file.
@@ -655,67 +531,16 @@ namespace Mila::Dnn
             }
         }
 
-        /// Load each part into its place on the device, as the components do themselves, and keep what is there in host memory.
         void loadIntoHost( WeightsReader& reader )
         {
-            if constexpr ( kStagesWeights )
-            {
-                constexpr std::string_view kLayer = "layer_";
-                const std::size_t layers = static_cast<std::size_t>( config_.getNumLayers() );
+            std::vector<std::pair<std::string, std::string>> names;
 
-                // The names of each part's tensors in the file, and here.
-                std::vector<std::vector<std::pair<std::string, std::string>>> parts( layers + 2 );
-                std::size_t loaded = 0;
+            for ( const std::string& full_name : reader.getTensorNames() )
+                names.emplace_back( full_name, nameInTower( full_name ) );
 
-                for ( const std::string& full_name : reader.getTensorNames() )
-                {
-                    const std::string name = nameInTower( full_name );
-                    ++loaded;
-
-                    if ( name.find( '.' ) == std::string::npos )
-                    {
-                        loadParameter( name, reader.readTensorBlob<CpuMemoryResource>( full_name ) );
-                        continue;
-                    }
-
-                    if ( !name.starts_with( kLayer ) )
-                    {
-                        parts[ name.starts_with( "merger." ) ? layers + 1 : 0 ].emplace_back( full_name, name );
-                        continue;
-                    }
-
-                    std::size_t index = layers;
-                    const char* digits = name.data() + kLayer.size();
-                    const auto parsed = std::from_chars( digits, name.data() + name.size(), index );
-
-                    if ( parsed.ec != std::errc{} || index >= layers )
-                    {
-                        throw std::runtime_error( std::format( "Qwen4VisionTower '{}': '{}' is none of its {} layers'",
-                            this->getName(), full_name, layers ) );
-                    }
-
-                    parts[ 1 + index ].emplace_back( full_name,
-                        std::format( "{}{}{}", kLayer, index % layers_.size(), std::string_view( parsed.ptr, name.data() + name.size() ) ) );
-                }
-
-                requireEveryTensor( loaded );
-
-                for ( std::size_t part = 0; part < parts.size(); ++part )
-                {
-                    for ( const auto& [full_name, name] : parts[ part ] )
-                    {
-                        const auto blob = reader.readTensorBlob<CpuMemoryResource>( full_name );
-                        loadTensor( name, blob );
-
-                        // The blob ends with this pass.
-                        this->getExecutionContext()->synchronize();
-                    }
-
-                    staging_->keep( part );
-                }
-
-                this->getExecutionContext()->releaseLoadStaging();
-            }
+            requireEveryTensor( names.size() );
+            parts_.load( reader, names, this->getExecutionContext(),
+                [&]( const std::string& name, const Serialization::ITensorBlob& blob ) { loadTensor( name, blob ); } );
         }
 
         Contexts childContexts( const BuildContext& context ) const

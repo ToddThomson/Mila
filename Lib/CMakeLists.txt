@@ -444,6 +444,8 @@ PUBLIC
         "Src/Dnn/Components/Transformers/LlaMa/Llama.Presets.ixx"
 
 
+        "Src/Dnn/Components/Transformers/Vision/VisionTowerParts.ixx"
+
         "Src/Dnn/Components/Transformers/Gemma/Gemma.Config.ixx"
         "Src/Dnn/Components/Transformers/Gemma/Gemma.FeedForward.ixx"
         "Src/Dnn/Components/Transformers/Gemma/Gemma.Block.Workspace.ixx"

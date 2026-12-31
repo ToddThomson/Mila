@@ -230,6 +230,15 @@ namespace Mila::Deployment
             return plan;
         }
 
+        /// This plan, its load pinning @p blocks in host memory (pinnedHostBlocks).
+        [[nodiscard]] Plan withPinnedHostBlocks( std::vector<std::size_t> blocks ) const
+        {
+            Plan plan = *this;
+            plan.pinned_host_blocks_ = std::move( blocks );
+
+            return plan;
+        }
+
         /**
          * @brief This plan with @p count experts a layer on the device, which its family priced at @p footprint
          *        from the memory this plan left.

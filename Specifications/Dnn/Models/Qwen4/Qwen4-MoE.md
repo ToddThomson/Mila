@@ -153,7 +153,7 @@ nothing else has to be built first.
 1. The tower on CUDA, whole on the card, against HuggingFace. **Built 2026-12-29**, `Qwen4VisionTower`; Metal's is not, and it has not run on Linux.
 2. The decoder's three-part positions and a prompt with an image, **built 2026-12-29** on CUDA: `Qwen4Model` plans, loads and answers with the tower;
    the plan states the largest picture, the chat protocol writes one, and Mila Assistant's session answers about it on Windows. Left: the real model against HuggingFace token for token; a photograph.
-3. The shared workspace, and the tower a block at a time, for this model and Gemma's (`../../../Deployment/Deployment.md` 2.2). **Built 2026-12-30** for this model on CUDA, the planner choosing the place, and the package on the local hub carries the image file. Gemma's is next.
+3. The shared workspace, and the tower a block at a time, for this model and Gemma's (`../../../Deployment/Deployment.md` 2.2). **Built 2026-12-30** for this model on CUDA, the planner choosing the place, and the package on the local hub carries the image file; Gemma's 2026-12-31, on code both share.
 4. The expert code both models share, and Gemma's split (`../Gemma/Gemma4Experts.md` 7).
 
 *Gate:* the shared attention's accuracy at 16,384 patches, **passed** on both cards 2026-12-29: at 160 x 90, 128 x 128 and 16,384 x 1 patches its mean error from the exact answer is no larger

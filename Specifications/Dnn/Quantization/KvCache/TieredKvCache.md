@@ -1,7 +1,7 @@
 # Tiered KV Cache
 
 **Status:** Preliminary, 2026-10-18, and no model Mila runs needs it today (2026-12-27): Qwen 3.8, whose gap section 1 prices, is
-deprecated; Gemma 4 26B-A4B plans 75,776 with an FP8 cache on the same card; and Qwen 4 35B-A3B reaches 262,144 by keeping experts,
+deprecated; Gemma 4 26B-A4B plans 83,968 with an FP8 cache on the same card; and Qwen 4 35B-A3B reaches 262,144 by keeping experts,
 not cache, in host memory. The case to price next is a dense model that fills the card, as Qwen 4 27B may. No code, nothing
 measured for it yet. The proposal: a KV cache that is one
 pool over two surfaces -- device memory first, pinned host memory for what the device cannot hold -- so a model

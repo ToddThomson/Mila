@@ -70,19 +70,14 @@ and the inference server each answer about an attached image, and refuse one by 
 
 `Specifications/Dnn/Models/Gemma/Gemma4Modality.md` section 7
 
-#### The 26B-A4B's vision tower leaves a 16 GB card no room for a conversation
+#### The 26B-A4B's vision tower runs on CUDA alone
 
-`in progress` · `gemma` · `mila-src`
+`in progress` · `gemma` · `metal` · `mila-src`
 
-On CUDA the model reads a picture through its tower as HuggingFace does, with the tower's 1.15 GB whole on the card, which on a 16 GB one leaves a context
-of 512 tokens. Left: the decoder's workspace and the tower's as one block, the tower's weights in host memory passing through it a layer at a time, and the planner's choice, as Qwen 4's tower
-has them; then the image file in the published package; Metal's attention and pooling; and a run on Linux.
+On CUDA the model reads a picture through its tower as HuggingFace does, at the context it has for text. Metal has no operation for the tower's attention or its pooling, and its prefill refuses
+the picture's mask, which is the 12B's entry above. A Mac's memory is one, so its tower stays where it is loaded and only the working memory is shared.
 
-Gate: tower parity against HuggingFace, then an image prompt token for token, at a context the plan states, the same with the tower in
-either place; and on made-up devices of 12 to 48 GB, more memory never plans less.
-
-**Next:** the shared workspace and the tower a layer at a time, as Qwen 4's; then the 26B-A4B's experts, the entry below.
-The rule is decided, `Specifications/Deployment/Deployment.md` 2.2: loaded ready for images, and a tower in host memory runs in the decoder's prefill workspace.
+Gate: on Metal, tower parity against HuggingFace, then an image prompt token for token, at a context the plan states.
 
 `Specifications/Dnn/Models/Gemma/Gemma4Modality.md` section 4
 
@@ -90,10 +85,10 @@ The rule is decided, `Specifications/Deployment/Deployment.md` 2.2: loaded ready
 
 `open` · `gemma` · `moe` · `mila-src` · `perf`
 
-On a 16 GB card the whole model leaves 75,776 tokens of context, no room for its draft model, and a vision tower larger than
-that context; on a 12 GB card it does not load. Part of its experts can wait in pinned host memory, as Qwen 4's do, and
+On a 16 GB card the whole model leaves 83,968 tokens of context, with pictures or without, and no room for its draft model;
+on a 12 GB card it does not load. Part of its experts can wait in pinned host memory, as Qwen 4's do, and
 the planner decides how much for each machine, by the one order: context before experts, up to the depth the model is measured to recall at, 98,304 tokens. By arithmetic a 16 GB card
-moves about 10 of each layer's 128 experts for that context, the draft model and the tower, a 12 GB card about 52, and a card of 24 GB or more none. Recorded on ten tasks, 99.9% of the experts a reply uses are on a 16 GB card at that split, and 94.1% on a 12 GB one. Left: Qwen 4's placing, staging and trading moved
+moves about 8 of each layer's 128 experts for that context, the draft model and the tower, a 12 GB card about 51, and a card of 24 GB or more none. Recorded on ten tasks, 99.9% of the experts a reply uses are on a 16 GB card at that split, and 94.1% on a 12 GB one. Left: Qwen 4's placing, staging and trading moved
 to a place both models use; and Gemma on it, with the measured depth. Q4_0 on Windows and
 Linux; a Mac's memory is one, so it gains nothing there.
 
