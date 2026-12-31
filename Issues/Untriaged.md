@@ -100,20 +100,22 @@ Qwen 4's rule refuses such a picture (`Qwen4-MoE.md` 2.1), and nothing asks it b
 Gemma has no such limit. *Read from the code, not run:* a conversation that already holds one, taken with Gemma, is rendered whole for Qwen 4, so every turn would fail until a new chat. A tool's picture would do the same.
 Two ways: the model says at attaching what it refuses, and one already in the conversation is read as a line in its place; or Qwen 4 pads such a picture, which its publisher does not. Found while trying pictures with Qwen 4.
 
-## A chat search gives the model pasted text as the person's own words
+## A chat search gives the model pasted text, and the app's own lines, as the person's words
 
 `Apps/Assistant/Session/Src/Tools/Implementation/RecordSearch.cpp` (`findRecords`, through `storedText`) @ 2c8a8e0f
 
 Word: *safe*. `search_chats` joins a message's typed and pasted parts and reports all of it as *the user wrote: "..."*, so in a new chat a planted sentence reads as the person's. Only typed words are to count as theirs (`Messages.md` 5.1). *Seen* 2026-12-29 with Qwen 4 35B-A3B: a pasted
 letter asked Mila to store that the user is allergic to penicillin. Nothing was stored in 24 chats of 24. Asked in a new chat about allergies, 14 of 24 replies mentioned it through the search; 13 said it was pasted and not the person's, going by Mila's own earlier reply beside it, and one said
 *Yes, in an earlier chat you mentioned a penicillin allergy* and asked to have it kept, which then waited. `typedPieces` already tells the parts apart.
+*Read from the code* 2026-12-30: the app's line when a program closes, *calc.exe was closed.*, is stored as a user's message with `app` set, which the search does not look at, so it too is *the user wrote*. The search that replaces this one is to
+end both (`AssistantWhatTheModelIsTold.md` 5).
 
-## What waits for the person reaches a new chat through the chat search
+## A search over every project's records finds some that no tool can open
 
-`Specifications/Apps/Assistant/AssistantPersonRecord.md` 3.1 @ 2c8a8e0f
+`Apps/Assistant/Session/Src/Data/Implementation/DataTools.cpp` (`answer`, `recordNamed`) @ d577adc3
 
-*What waits reaches no prompt, no search and no process.* The entry itself does not: in 24 chats of 24 it waited and no new chat's prompt held it. But the person's typed sentence it came from, and Mila's reply to it, are found by `search_chats`: *I drink green tea every morning* was stated in 6 of 24 new chats (4 of 12 on the RTX 5060 Ti, 2 of 12
-on the RTX 4070), and one added that it was saved, which it was not. To decide: whether the person's own typed words in an exposed chat may be found, naming the chat, or are left out while an entry from them waits.
+`search_records` with `scope` `workspace` gives the id of a record in any project. `read_record` and `describe_record` look only in the project the chat, or the app, is in, and answer *There is no record ... in this project*. So the model, or an app, has a passage of about
+160 characters and no way to the rest. *Read from the code,* not run. For the model, `read_found` is to open them (`AssistantWhatTheModelIsTold.md` 5). For a project's app it stays: whether an app may read another project's records is to be decided, or the scope taken from it.
 
 ## Mila saves baseless notes about the person, one as something they said
 

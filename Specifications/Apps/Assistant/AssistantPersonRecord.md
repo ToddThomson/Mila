@@ -64,7 +64,7 @@ could have planted waits until the person keeps it.
 - **From a chat with outside content, an entry waits.** Outside content is `AssistantInterface.md` 5.6's: a page, a file, a paste, an attachment and
   the rest. The model may still call `remember_about_user` unasked, and the reply goes on. The name Mila calls the person follows
   the same rule.
-- **What waits reaches no prompt,** no search and no process.
+- **What waits reaches no prompt,** no search and no process. That is the entry, in Mila's words. The sentence the person typed is their own and can be found (3.2).
 - **One list, never a question each time.** Settings, *About you*, opens with *Waiting for you*: each entry, the chat it came from and
   what that chat had read, with *Keep* and *Remove*. The card in the chat says the entry waits and links there.
 - **What is already saved is not trusted either.** When this first runs, every saved entry goes on the list if its chat had outside
@@ -76,6 +76,21 @@ could have planted waits until the person keeps it.
 
 *The tests:* a scripted model that obeys a planted instruction, and the entry in no other chat's prompt until it is kept; a record from
 before the rule, sorted as above; a chat deleted with each answer.
+
+### 3.2 What removing an entry does
+
+*Decided 2026-12-30, not built.* **What is removed is not found again.** It holds for an entry that waited and for one that was kept.
+
+- **The message it came from, and Mila's reply, are left out of every later search** (`AssistantWhatTheModelIsTold.md` 5), which says that a result was left out and why, and never that the words were not there. The stored `remember_about_user` call says which exchange that was; where more than
+  one kept the same text, each is left out. The chat still shows them, since it is the person's record.
+- **While an entry waits, the typed words are found.** A page may have planted the entry, and cannot have planted what the person typed.
+- **What it does not reach:** the same thing said in another message, or a project's note or summary that holds it, since code cannot recognise every way of saying a thing; and the chat it was said in, while that
+  goes on. Anything else in that message is no longer found either. So the window never says that Mila forgets it everywhere.
+- *Open:* once chats are kept in a project's `Sessions` folder, which the model's file tools may read (`AssistantProjects.md` 10.1), a file search there would find the sentence again.
+- **Deleting the chat goes further:** it also takes the notes that rest on it.
+
+*The tests:* an entry removed, waiting and kept, and its exchange shown by no search, which says that one was left out; the same words typed in another chat still found; an entry
+made before this was built, traced by its stored call.
 
 ## 4. How a chat is given it
 

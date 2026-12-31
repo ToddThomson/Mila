@@ -499,8 +499,8 @@ for them. They differ in what they can bring into a chat, so they are kept apart
   it. It runs without asking in a chat not yet exposed and is asked, with its words shown, in one that is. A match from
   an exposed chat, or from a file, exposes the chat that reads it. (Not `find`, which sits too close to `find_files`.)
 
-**To be replaced** (*decided* 2026-12-30, not built): `search_chats` and `search_records` become one search over the workspace, which also lists
-the projects without moving the pane (`AssistantWhatTheModelIsTold.md` 5). `open_place` stays, for taking the person somewhere.
+**To be replaced** (*decided* 2026-12-30, not built): for the model, `search_chats` and `search_records` become one search over the workspace, which also lists
+the projects without moving the pane, and one tool that opens what it found (`AssistantWhatTheModelIsTold.md` 5). `open_place` stays, for taking the person somewhere.
 
 Whether models call them well, and do not call them when the person is only talking, is measured on Gemma 4 12B Q4_0
 before they are on by default, and on every model in a final run (`ToolCalling.md`'s working model; Llama's
@@ -658,6 +658,9 @@ compaction, a restart and a change of model by construction, which is the vision
 what was read, from where and when. The price is coarseness: the mark stays until the chat ends, and a new chat starts
 clear. Tracking passages can come later if the questions prove too many.
 
+**That is the mark on what Mila may do. What is stored carries its own** (*decided* 2026-12-30, not built): what the person typed is clean, what Mila wrote before anything came in from outside is clean, and only the rest is marked, whichever
+chat it is in (`AssistantWhatTheModelIsTold.md` 5.2). So reading a page marks nothing that was said before it.
+
 **What the mark changes,** in ordinary code at the gate (the vision's invariant 4):
 
 1. **A call that writes, sends or runs is asked every time.** No rule and no *for this conversation* covers it, and one
@@ -703,8 +706,8 @@ clear. Tracking passages can come later if the questions prove too many.
 | `read_web_page`, `web_search` | Asked every time (5.7) | Asked every time |
 
 **Searching will never ask** (*decided* 2026-12-30, not built), since it sends nothing out. It waits until a conversation that has read outside
-content and looked beyond its project is refused a command with the network (`AssistantWhatTheModelIsTold.md` 9). Until then the two
-search rows stand.
+content and looked beyond its project is refused a command with the network, and tests have shown that this holds (`AssistantWhatTheModelIsTold.md` 5.4 and 9). Until then the two
+search rows stand, and once the one search replaces both tools, it and the opening of what it found run unasked only in what is kept in the focus itself (its section 5.4).
 
 **One function decides what runs unasked** (`unaskedRule`, `Session/Src/Tools/Assistant.CallSituation.ixx`): given a call and
 where it was made, it names the rule that lets it run, or none, and none is asked. Each rule has a test beside the nearest

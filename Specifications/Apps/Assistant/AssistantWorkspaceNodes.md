@@ -191,7 +191,7 @@ the projects that hold it -- changes what Mila is told with every message, so it
 (`CLAUDE.md`, *Measurement*).
 
 **The search is one tool over the whole workspace** (*decided* 2026-12-30), by words first and by meaning later, which also lists the projects and
-what holds them. `AssistantWhatTheModelIsTold.md` 5 is its design, and its section 7 names the person's actions, which are entries of these journals.
+what holds them, with a second tool that opens what was found in any project. `AssistantWhatTheModelIsTold.md` 5 is its design, and its section 7 names the person's actions, which are entries of these journals.
 
 ## 7. The memory's move into the `.mila` folders: not built
 

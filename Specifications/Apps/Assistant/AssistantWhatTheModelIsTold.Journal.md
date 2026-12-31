@@ -59,3 +59,21 @@ Instructions stayed the opposite case. They are followed, so a person has to agr
 
 Then the models had their say. Both announced *I've updated the instructions* over a call that had updated nothing, until the answer named the button to press. And told that another note existed, both went to read it every time, needed or not. A softer
 sentence helped one model and hardly the other. In a project that reads many files the clean note will grow old, and that is the open cost of this design.
+
+## 2026-12-30: what a search should call the thing it finds
+
+The search was to give a chat's title, as the old one does. But a chat may not last: a project may come to show a journal, over one session that never ends, and a title would then name nothing. Project and date survive that, and were the
+first answer. They were half of one. A date says when, and nothing about what, and a month later it brings nothing back. So what is found has a name for its meaning, and a project, a date and a time to say which one it is.
+
+A search over everything also meets the mark on outside content everywhere. Shown together, one reply that had rested on a web page would mark a conversation whose answer was in the person's own words. The two notes had already shown a way:
+say that it is there, and let opening it be a call of its own. They had shown its weakness as well, since the models open what they are told of whether they need it or not. It is built to be measured, and to be given up if they open everything.
+
+The last question was about a sentence the person typed, from which Mila had drawn something still waiting for their yes. Hiding it would have had Mila say that it found nothing, of a thing it was plainly told. So it is found. But when the person
+removes what Mila drew from it, they expect it gone, and a search that still produced it would make *Remove* a word that means less than it says. The exchange it came from is left out from then on. What that cannot reach is written down with it.
+
+## 2026-12-30: the mark moves from the chat to the words
+
+The search was first designed on a chat's mark: once a page had been read, every reply in that chat counted as resting on it, those written an hour before the page included. That was a habit carried over from the gate, where it is right, because a page
+anywhere in front of the model can steer its next call. For what is stored it says something untrue. The app knows what came from where, piece by piece, and only the pieces that came from outside, and what Mila wrote with them in view, need the mark.
+
+Putting it there also took away a question that had seemed to belong to the journal, how the mark would live in a conversation that never ends. A piece that carries its own origin does not care how conversations are divided.

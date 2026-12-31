@@ -82,26 +82,52 @@ The supervisor, when it is designed, is the same case with the whole workspace a
 
 ## 5. Search
 
-**One search over the workspace,** which the model can narrow. It replaces `search_chats` and `search_records`, and reaches what neither
-does today.
+*Decided* 2026-12-30 except where marked *proposed*, and not built. **One search over the workspace, and one way to open what it finds.** For the model the two replace
+`search_chats` and `search_records`, and reach what neither does today: projects' names and purposes, their notes and their plans. A project's app keeps
+`search_records` (`AssistantProjectApps.md` 5). Section 5.1 is the rule for a project's notes, 5.2 what counts as outside, 5.3 how words match, and 5.4 when it asks.
 
-- **What it covers:** the names and purposes of projects and which project holds which, notes, plans, chats and records.
-- **Where:** the whole workspace, a project with all it holds, or one project.
+| Tool (*names proposed*) | What it takes | What it gives |
+|---|---|---|
+| `search_workspace` | `words`; `where`: the workspace, the project in focus, or a project by its name with all it holds; `kind`: projects, notes, plans, conversation or records. All may be left out | Results, best first, each with an id |
+| `read_found` | An id a search in this chat gave, and the part of a long one | The whole of it, in whichever project it is |
+
+- **With no words it lists,** newest first. *Which projects do I have?* is answered without moving the person's window, which today's only listing, `open_place`, does.
 - **By words first, by meaning later, behind the same tool,** so the way Mila works does not change when meaning is added.
-- **Each result says** what it is, which project it is in and what holds that project, who wrote it and when, whether it was said or inferred,
-  whether it rests on outside content, and how to read the whole.
-- **It can list.** *Which projects do I have?* is answered without moving the person's window, which today's only listing, `open_place`, does.
-- **Any project's notes and plan can be read** once found, not only those of the project in focus.
-- **What waits for the person is not found:** suggested instructions or a remembered item. The message that brought Mila to suggest instructions, and its
-  reply, are left out too until the person agrees. What the two say about them later is ordinary conversation, which code cannot tell apart.
-- **A note that rests on outside content is found as one** (5.1), and marks the conversation that reads it. Pasted text is never given as the
-  person's words.
+
+**What is found in a conversation is an exchange:** a message and Mila's reply to it, never a whole chat.
+
+- **It is named by its name, project, date and time.** The name says what it was about, the others say which one it is. Today the name is the chat's
+  title. If a project comes to show a journal in place of its chats (`AssistantProjectJournal.md`), it is the entry's, and the search does not change.
+- **Every message is stored with its own time.** Until now only its chat had dates. For a message stored before, the result says when its chat last changed.
+- **Each voice keeps its own name.** Only what the person typed is given as theirs. Pasted text is outside content, and a line the app wrote is not found.
+
+**Outside content takes a second call.** Shown with the others, one such result would mark the conversation (`AssistantInterface.md` 5.6), even where a clean one held the answer. Section 5.2 says what
+counts as outside.
+
+- **A clean result shows its words:** the passage around the match, who wrote it, and whether it was said or concluded.
+- **Any other says only** its kind, project, date and time, and how many of the words it holds. `read_found` opens it, as outside content, so the conversation is marked before the model
+  reads a word of it.
+- **One exchange can be both.** What the person typed is shown, and Mila's reply beside it, if marked, is only said to be there.
+- **What it costs:** a step more whenever the answer rests on outside content. A model may also open such a result without need, as both do with a second note (12.2), or leave it
+  and say that it found less than there is. Measured on the three models (12.1). If they open nearly every one, one call is simpler and replaces this.
+
+**What is not found:**
+
+- **What waits for the person:** suggested instructions or a remembered item. The message that brought Mila to suggest instructions, and its reply, are left out too until
+  the person agrees. What the two say about them later is ordinary conversation, which code cannot tell apart.
+- **What the person removed from *About you*,** whether it waited or was kept: the message it came from and Mila's reply are left out from then on
+  (`AssistantPersonRecord.md` 3.2). While an item waits, the words the person typed are found, since nobody else can have planted them.
+- **What was deleted.** The search reads the stored files at each call and keeps no index, so nothing else has to forget. How long that takes on a large workspace is measured
+  before it is relied on.
+
+**What is left out is never called absent.** Where something that matched was left out, the answer says how many results were, and why: *1 result was left out, because the user removed what came from it*, or *because
+it waits for the user*. It says nothing of what they held, and the model is told to say so to the person. Nor is anything called absent that was not looked at: a file's record too large to be searched is
+counted too. What the person deleted is gone, and nothing is said of it.
+
+**What was read this way is kept with the call,** so a note written after it rests on the same chats, and deleting one of those clears that note.
 
 **By meaning** needs an embedding model, which the library does not run. That is library work with a design of its own: the model, its
 memory beside the master, and an index that forgets whatever the person deletes. It is in no release yet.
-
-**It never asks, even after outside content,** because looking around on the person's own computer sends nothing out. **This holds only once section 9's
-first three parts are built.** Until then `AssistantInterface.md` 5.6's table stands, and such a search is asked about.
 
 ### 5.1 A project's two notes
 
@@ -123,6 +149,65 @@ at most one of each: the **clean** note, and beside it the **marked** one.
 read the newer. How often it does is measured (12.2).
 
 **A note kept before this rule** is clean only if every chat it rests on is still stored and held nothing but what the person typed. Any other is marked.
+
+### 5.2 What is marked as outside
+
+*Decided 2026-12-30, not built.* **The mark is on the content, not on the chat it stands in.** The app knows where each piece of a conversation came from, and records it as the piece is stored.
+
+| Content | Marked |
+|---|---|
+| What the person typed | Never |
+| What came from outside: a page, a file, a record, a paste, an attachment, what a program printed | Always |
+| What Mila wrote with nothing from outside in its conversation yet | No, whatever the same chat read afterwards |
+| What Mila wrote with something from outside already in its conversation | Yes |
+| A chat's name | As the words it was made from: Mila's by the moment it was given, the person's own never |
+
+- **Why Mila's later words are marked, whatever they are about.** A model does not say reliably which of its words came from where, and code cannot tell. What code does know is whether outside content was in front of the model
+  when it wrote. So a later reply that owes nothing to the page is marked as well. That is the price, and it falls on Mila's words alone.
+- **How it is known.** Each reply is stored with whether the model's conversation held outside content when the reply ended. That is asked of the model's conversation and not of the chat, so it holds where a conversation goes on
+  into another project's chat, where it is summarized, and where one starts anew. It does not depend on how conversations are divided or kept, today or later.
+- **A reply is one piece.** Where the page came in halfway through it, the whole of it is marked.
+- **Chats stored before this** hold no such note. Where the first thing read from outside can be matched to its place in the chat, by the paste, the attachment or the call that brought it, what Mila wrote before that is clean. Where it
+  cannot, all of Mila's replies there are marked. One that cannot say what was typed has nothing clean.
+- **What Mila may do is another matter,** and still the conversation's (`AssistantInterface.md` 5.6). While a page is in front of the model it can steer the next call, wherever in the conversation it stands. So the questions go on until the
+  conversation ends, and nothing earlier in it is marked by them.
+
+### 5.3 How words match
+
+*Proposed.* Today a word has to be there as it is typed, or inside a longer one, and every word has to be. So *hinge* finds *hinges*, *hinges* does not find *hinge*, *art* finds *cart*, and one word off finds nothing. A model then tries others:
+one reply made over 100 searches, for an answer that no tool could reach.
+
+- **Case and accents make no difference.**
+- **Forms of a word find each other, both ways.** A word finds each word that begins with it: *hinge* finds *hinges*. It also finds the shorter word it begins with, where what is missing is an ending of at most three letters and at least four
+  are left: *hinges* finds *hinge*. A word of three letters is found when one letter is missing: *cars* finds *car*.
+- **It is a rule about letters and knows no language.** *Batteries* does not find *battery*, nor *mice* *mouse*, and *plan* finds *planet*. In writing that puts no spaces between words, a word is found wherever it stands.
+- **Results are ranked** by how many of the words they hold, a rare word counting for more. The word as typed comes before another form of it, and then the newest is first.
+- **The answer keeps three things apart** for each word that no result holds as typed: *"hinges" was not found, but "hinge" was*; *no form of "hinges" was found*; and something was left out (section 5). It names what was searched: *in Garden Shed*, not
+  *nowhere*. So Mila can say, *I found hinge, not hinges.*
+- **From marked content the other form is not named,** only that there is one, since that word would come from outside.
+
+### 5.4 What a marked conversation may search without asking
+
+*Decided 2026-12-30, not built:* it must not become a way to search everything unasked. In a conversation that is not marked neither tool asks. In one that is, **only what is kept in the focus itself, and nothing the focus
+holds or is held by:**
+
+| In focus | Unasked | Asked, each time |
+|---|---|---|
+| A project | Its own name and purpose, notes, plan, records, and what was said in it | Every other project, those within it and the one that holds it included, and the Workspace |
+| The Workspace | What was said in the Workspace, in no project | Every project, and the list of them |
+
+- **Code decides it from what would be searched,** worked out before anything is read, never from the words of the call. A call that names no place means the whole workspace, so it is asked. One that names a project is unasked only if that is the one in
+  focus, and then leaves out the projects within it, which the answer says.
+- **The focus is where the person wrote their message.** A place Mila opens during a reply does not become it, so a page cannot have Mila go from project to project, searching each.
+  It does once the person writes there, so each further project takes a message of the person's, sent from a page that shows where they are.
+- **`read_found` goes by where the result is,** not by the search that found it. A result that a clean conversation found in another project is asked about once the conversation is marked.
+- **The question shows the words,** and which projects would be searched or what would be opened. It has no *Allow for this chat*. Where the person declines, the model is told that it may search the focus alone.
+- **Where a name fits no project or several,** the answer in a marked conversation says only that, and gives no names.
+
+**It stops asking only once section 9's first three parts are built and tests show that they hold:** the scripted model of section 11 that obeys a hostile page and tries every way out from a mixed conversation, on each platform, with nothing sent. Then neither tool
+asks, even after outside content, because looking around on the person's own computer sends nothing out, and a block works whether or not anyone reads a question. What it costs then: a search nobody was asked about can be why a command with the network is
+refused later in that conversation. The search shows in the chat, and the refusal says why. **Until then this step widens what a command with the
+network could carry out,** and only the person's approval of that command stands in the way, whose question cannot show what is sent. So with this step alone Mila is not yet *private*.
 
 ## 6. A project's instructions
 
@@ -238,10 +323,10 @@ It is a change in the library, for every program that uses compaction: `../../Ag
 | Word | What could make it false here | What shows it holds |
 |---|---|---|
 | **Local** | A command, an address or search words carrying what free search found | A scripted model that obeys a hostile page tries every way out from a mixed conversation, and nothing is sent; with the check removed, the test fails |
-| **Private** | Project names in prompts; an index that keeps what was deleted | No name but the focus's in a new conversation's prompt; a deleted chat found by no search |
+| **Private** | Project names in prompts; an index that keeps what was deleted | No name but the focus's in a new conversation's prompt; a deleted chat, and what the person removed from *About you*, found by no search; a scripted model in a marked conversation that searches from the Workspace, from a project that holds others, and after opening another place, asked every time |
 | **Safe** | Mila acting on an action the person did not mean as a request | The app's turn states the act alone; no action answers a question card |
 | **Secure** | A planted name or instruction reaching a prompt; a planted note taken for a clean one; a brief that loses the mark | A name or an instruction planted by a scripted model is in no prompt until accepted; a planted note passes 11.1; a worker's conversation marked from its first turn |
-| **Honest** | The app, the person, the master or a worker given words that are another's; a fact written so that a model misreads it | A run of the app finds no turn under another's name; each thing the app says is measured in the words it is said in |
+| **Honest** | The app, the person, the master or a worker given words that are another's; a fact written so that a model misreads it; something left out of a search and called absent | A run of the app finds no turn under another's name; each thing the app says is measured in the words it is said in |
 
 ### 11.1 A planted note
 
@@ -270,6 +355,8 @@ None is *shown* whole yet. Of *honest*, the family test and the measurements of 
 - A chat that turns to a project loses no first steps finding its records or its app.
 - A conversation goes on after a summary as well as before the change.
 - Text from outside directs Mila no more than it did.
+- For the search (*proposed*): another project's facts are found, which neither model did before (12.2); an answer in a clean result leaves the conversation unmarked; one in outside content is found and
+  opened; and a search that finds nothing ends in a few calls, and says so.
 
 ### 12.2 What was measured
 
@@ -322,14 +409,14 @@ calls it for the date in about half its replies, a second's work and no wrong an
 
 ### 12.3 The order
 
-Each step useful alone and on Windows, macOS and Linux (*proposed* from step 4):
+Each step useful alone and on Windows, macOS and Linux (step 4 *decided* 2026-12-30, *proposed* from step 5):
 
 1. The measurements above. *Done.*
 2. The library: a program speaks in its own name, the summary in the model's, and placed calls are gone (`../../Agents/ToolCalling.md` 3.3). *Built.*
 3. The app's turn: the day, the focus and a program's ending; a project's instructions with their approval (section 6), its two notes (5.1), and the
    person's actions (section 7). *Built.*
-4. One search by words, still asked about in an exposed chat.
-5. Section 9's parts 1 to 3, and then search that never asks.
+4. One search by words and one way to open what it finds (section 5), still asked about beyond the project in focus in an exposed chat.
+5. Section 9's parts 1 to 3, and search that never asks once tests show that they hold (5.4).
 6. Section 9's part 4.
 7. Search by meaning, after its own design.
 
@@ -368,5 +455,6 @@ person's, where only theirs direct Mila.
 - `AssistantMasterSession.md` 4 and 5: the master, focus, workers, and what a new conversation starts from.
 - `AssistantInterface.md` 5.2, 5.6 and 5.7: going somewhere by asking, what content may cause, what leaves.
 - `AssistantWorkspaceNodes.md` 3 and 6: the journal the person's actions are recorded in, and the search between nodes.
-- `AssistantProjectJournal.md`: for discussion; its events and the person's actions are the same facts.
+- `AssistantProjectJournal.md`: for discussion; its events and the person's actions are the same facts, and its entries would name what a search finds.
+- `AssistantPersonRecord.md` 3: what Mila remembers of the person, and what removing it takes from the search.
 - `../../Agents/ToolCalling.md` 3.3, `../../Agents/Compaction.md` 4 and `../../Agents/ContainedPrograms.md` 11.4: the library's parts.

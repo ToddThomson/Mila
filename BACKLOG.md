@@ -232,7 +232,7 @@ Asked about another project's facts, Mila never finds them, on either model: no 
 The app now speaks in its own name, before the person's message, and the model reads the rest itself.
 The design is `AssistantWhatTheModelIsTold.md`: each voice keeps its own name, the model starts with the concept of its workspace and finds the rest by one search, and that search stops asking only once a command with the network can no longer carry out what it found.
 
-**Next:** its step 4, one search by words. What is built has not run on macOS or Linux.
+**Next:** its step 4, one search by words and one way to open what it finds, designed in its section 5. What is built has not run on macOS or Linux.
 
 Gate: with a picture in the message, at most one reply of 300 says that none came, on Qwen 4 35B-A3B and Gemma 4 26B-A4B on the 16 GB card and on Gemma 4 12B on the 12 GB card; a question about the date or the project is answered as well as before; no turn reads the earlier conversation again; and a scripted model that obeys a hostile page sends nothing of another project from a conversation that has read both.
 

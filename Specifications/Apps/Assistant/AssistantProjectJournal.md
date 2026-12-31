@@ -1,6 +1,6 @@
 # Mila Assistant: One Session with the Master, and a Journal for Each Project
 
-**Status:** design for discussion (2026-12-29), read against `0.21.0-dev+237`, specs and code, nothing run. The
+**Status:** design for discussion (2026-12-29, section 4.1 and questions 4, 5 and 8 on 2026-12-30), read against `0.21.0-dev+237`, specs and code, nothing run. The
 direction in section 1 is *current thinking*, everything else is *proposed*, and nothing is to be built from it yet.
 Section 6 lists the decisions it would reverse.
 
@@ -12,6 +12,8 @@ Section 6 lists the decisions it would reverse.
   longer describes a project.
 - **The journal is not the project's history.** An entry gives an account of what happened in the session, with the full
   session it came from. What else an entry holds is open (section 4).
+- **A project's journal is in order of date and time.**
+- **An entry comes from a chat with the master.** It goes into the journal of the project in focus, or into the Workspace's when none is.
 - **There is one session with the master.** Events mark it: the master starting and stopping, and its focus moving.
 - **The supervisor's scheduled runs use the same events.**
 - **Gaps are recognized:** a quiet gap in the session, and work that has no account yet.
@@ -57,7 +59,7 @@ Journal   what the person reads in a project: entries, each an account written f
 | What is left open, and the next step | Mila |
 | Files made or changed, each linked to its version in history | The app |
 | Commands run and how each ended | The app |
-| Outside content it rests on, with the entry marked | The app |
+| Which outside content came in, and when. Only the parts Mila wrote after it are marked (`AssistantWhatTheModelIsTold.md` 5.2) | The app |
 | The person's own note, or a correction | The person |
 | The session itself, opened at this project's part | The app |
 
@@ -67,7 +69,18 @@ Journal   what the person reads in a project: entries, each an account written f
   (arithmetic). The next start, or the supervisor, writes what is missing.
 - **The app's parts are there at once,** so an entry without its account still shows what was done.
 - **A correction is added beside the account.** The session itself never changes.
-- **A marked entry informs Mila and never directs it.**
+- **A marked part informs Mila and never directs it.**
+
+### 4.1 The name, and the session's own words
+
+- **The session as a whole needs no name; each stretch of it in a project does** (*current thinking*). A name hints at what it was about, which a date cannot. A stretch and its
+  entry are the same event, so they share one name.
+- **The name is a hint, and the project, date and time say which entry it is.** So two entries may have the same name, which two chats may not today.
+- **Mila names it after its first reply,** as it names a chat today, and the person can change it. A stretch can turn to something else, so Mila looks at the name once more when it writes the
+  account. Until there is a name, the first words of the person's message stand in for it.
+- **A name may hold words from outside,** when the stretch had read any. The person always sees it. A search leaves it out until the result is opened (`AssistantWhatTheModelIsTold.md` 5).
+- **The session's words are kept once, apart from the journal,** and an entry opens them at its own stretch. A deletion then has one copy to remove, and an account can be checked against what was said.
+- **Each project may hold its own stretches,** in the `Sessions` folder `AssistantProjects.md` 10.1 gives it, the one session being all of them in order of time. A project moved or deleted takes its own with it.
 
 ## 5. The supervisor
 
@@ -121,21 +134,22 @@ summary today, whatever is decided here.
 ## 8. Questions to settle
 
 1. **What clears the outside-content mark in a session that goes on?** Suggested: the mark belongs to the model's
-   context, not to the session. It clears only when the model starts with a clean context, never at a move or a gap by
+   context, not to the session. That is the mark on what Mila may do; what is stored carries its own (*decided* 2026-12-30, `AssistantWhatTheModelIsTold.md` 5.2). It clears only when the model starts with a clean context, never at a move or a gap by
    itself.
 2. **Does the model start with a clean context after a long quiet gap?** The person's conversation goes on either way.
    Clean clears the mark and keeps the context short, and Mila then relies on the journal. Kept remembers everything,
    the mark included.
 3. **What happens to *New chat*?** Suggested: it becomes the person's way to give Mila a clean context.
 4. **How much of the session does an entry show?** The project's own part only, or the whole session opened at that part?
-   Suggested: its own part, with a way to the whole.
-5. **Does everything get an entry?** Suggested: a quick question leaves none, but the app needs a rule it can apply
-   without a model.
+   Suggested: its own part, under the entry's name, with a way to the whole (4.1).
+5. **Does everything get an entry?** Suggested: yes, every stretch. Without a list of chats the journal is the only way from a project to what was said there, so a stretch with no entry could not be reached.
+   The app writes its parts at once, and Mila an account only where something was done, decided or left open. A quick question is one line; many in a day can be folded together. This replaces the
+   first suggestion, that a quick question leaves none.
 6. **How long is a quiet gap?** Four hours today (`kQuietGap`), a starting value.
 7. **Does changing the model stay in the same session?** Today it starts a new conversation (`Issues/Vnext.md`).
    Suggested: yes, as one more event.
-8. **How is the past found?** Suggested: search over the whole session, so nothing depends on an account having
-   mentioned it.
+8. **How is the past found?** *Decided* 2026-12-30: one search finds exchanges of the session itself, so nothing depends on an account having
+   mentioned it, and names each by its name, project, date and time (`AssistantWhatTheModelIsTold.md` 5). An entry would be one more kind it finds.
 
 ## 9. A possible order, once agreed
 
