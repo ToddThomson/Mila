@@ -141,16 +141,32 @@ namespace Mila::Dnn
         /// CUDA at BF16 and Metal at FP16 and BF16.
         static constexpr bool kDraftModelRuns = OperationSupported<OperationType::SharedKvAttentionOp, TDeviceType, TPrecision, void>;
 
-        using ImageEmbedderType = GemmaImageEmbedder<TDeviceType, TPrecision>;
-        using VisionTowerType = GemmaVisionTower<TDeviceType, TPrecision>;
+        /// What reads an image computes in BF16 on every device, whatever the decoder does: its weights are BF16, and the 12B's
+        /// embedder passes the largest value FP16 holds (Gemma4Modality.md 5.3).
+        static constexpr TensorDataType kImagePrecision = TensorDataType::BF16;
 
-        /// Where an image can be read: where the prefill attends an image's tokens in both directions (setPrefillKeyBounds),
-        /// CUDA's fused kernels in BF16. Metal's take no such bound yet, and it has no LayerNorm in FP16.
-        static constexpr bool kImagesRun = TDeviceType == DeviceType::Cuda && TPrecision == TensorDataType::BF16;
+        using ImageEmbedderType = GemmaImageEmbedder<TDeviceType, kImagePrecision>;
+        using VisionTowerType = GemmaVisionTower<TDeviceType, kImagePrecision>;
+
+        /// Whether the prefill lets an image's tokens attend each other in both directions.
+        static constexpr bool kImageRowsAttend = GlobalBlockType::AttentionType::OpType::kReadsPrefillKeyBounds
+            && LocalBlockType::AttentionType::OpType::kReadsPrefillKeyBounds;
+
+        /// Where an image embedder runs, the 12B's: where the device has its layer normalization.
+        static constexpr bool kImageEmbedderRuns =
+            kImageRowsAttend && OperationSupported<OperationType::LayerNormOp, TDeviceType, kImagePrecision, void>;
+
+        /// Where a vision tower runs, the 26B-A4B's: where the device has its attention and its pooling.
+        static constexpr bool kVisionTowerRuns = kImageRowsAttend
+            && OperationSupported<OperationType::VisionAttentionOp, TDeviceType, kImagePrecision, void>
+            && OperationSupported<OperationType::VisionPoolingOp, TDeviceType, kImagePrecision, void>;
+
+        /// Where an image can be read, by either.
+        static constexpr bool kImagesRun = kImageEmbedderRuns || kVisionTowerRuns;
 
         /// Whether a vision tower's weights can wait in host memory between images.
         static constexpr bool kImageWeightsWaitInHost =
-            kImagesRun && requires { typename DeviceTypeTraits<TDeviceType>::weight_staging; };
+            kVisionTowerRuns && requires { typename DeviceTypeTraits<TDeviceType>::weight_staging; };
 
         /// Where a decode can take several tokens in a row, the verify of a draft.
         static constexpr bool kDecodesTokens = TDeviceType == DeviceType::Cuda || TDeviceType == DeviceType::Metal;
@@ -748,14 +764,11 @@ namespace Mila::Dnn
          *                               than the sliding layers' window, across which its tokens would not all attend.
          */
         void addImageEmbedder( const GemmaImageEmbedderConfig& image_config )
-            requires ( kImagesRun )
+            requires ( kImageEmbedderRuns )
         {
             requireImagesFit( "addImageEmbedder", image_config.getModelDim(), image_config.getMaxPatches() );
 
-            // No context of its own: as a child it is given this network's, which it runs on.
-            image_embedder_ = std::make_shared<ImageEmbedderType>( this->getName() + ".image_embedder", image_config );
-
-            this->addComponent( image_embedder_ );
+            image_embedder_ = std::make_shared<ImageEmbedderType>( this->getName() + ".image_embedder", image_config, exec_context_.get() );
         }
 
         /**
@@ -768,34 +781,31 @@ namespace Mila::Dnn
          */
         void addVisionTower( const GemmaVisionTowerConfig& tower_config,
             ImageWeightsPlacement placement = ImageWeightsPlacement::Device )
-            requires ( kImagesRun )
+            requires ( kVisionTowerRuns )
         {
             requireImagesFit( "addVisionTower", tower_config.getModelDim(), tower_config.getMaxTokens() );
 
-            vision_tower_ = std::make_shared<VisionTowerType>( this->getName() + ".vision_tower", tower_config, nullptr, placement );
-
-            this->addComponent( vision_tower_ );
+            vision_tower_ = std::make_shared<VisionTowerType>(
+                this->getName() + ".vision_tower", tower_config, exec_context_.get(), placement );
         }
 
         /// Load the image weights file into the embedder or the tower added before build().
         void loadImageParameters( WeightsReader& reader )
             requires ( kImagesRun )
         {
-            if ( vision_tower_ != nullptr )
-                vision_tower_->loadParameters( reader );
-            else if ( image_embedder_ != nullptr )
-                image_embedder_->loadParameters( reader );
-            else
+            if ( !hasImageInput() )
                 throw std::logic_error( "GemmaTransformer::loadImageParameters: no image embedder or vision tower was added" );
+
+            visitImagePart( [&reader]( auto& part ) { part.loadParameters( reader ); } );
         }
 
         /// The bytes of each allocation the vision tower pins: none without one, or where its weights are on the device.
         [[nodiscard]] std::vector<std::size_t> hostImageBlocks( [[maybe_unused]] const BuildContext& context ) const
         {
-            if constexpr ( kImagesRun )
+            if constexpr ( kVisionTowerRuns )
             {
                 if ( vision_tower_ != nullptr )
-                    return vision_tower_->pinnedHostBlocks( imageContext( context ) );
+                    return vision_tower_->pinnedHostBlocks( imageContext( *vision_tower_, context ) );
             }
 
             return {};
@@ -804,11 +814,14 @@ namespace Mila::Dnn
         /// The shortest prefill chunk a plan may choose: an image's tokens, which one chunk holds whole; zero for any.
         [[nodiscard]] dim_t shortestPrefillChunk() const noexcept
         {
-            if constexpr ( kImagesRun )
+            if constexpr ( kVisionTowerRuns )
             {
                 if ( vision_tower_ != nullptr )
                     return vision_tower_->getConfig().getMaxTokens();
+            }
 
+            if constexpr ( kImageEmbedderRuns )
+            {
                 if ( image_embedder_ != nullptr )
                     return image_embedder_->getConfig().getMaxPatches();
             }
@@ -921,6 +934,8 @@ namespace Mila::Dnn
 
             for ( const auto& child : this->getComponents() )
                 stats += child->getMemoryStats();
+
+            visitImagePart( [&stats]( const auto& part ) { stats += part.getMemoryStats(); } );
 
             stats.device_state_bytes += block_workspace_.deviceStorageBytes();
             stats.device_state_bytes += gqa_workspace_.deviceStorageBytes();
@@ -1038,13 +1053,19 @@ namespace Mila::Dnn
                     stats += drafter_->getRequiredMemory( drafterContext( context ) );
             }
 
-            if constexpr ( kImagesRun )
+            if constexpr ( kImageEmbedderRuns )
             {
                 if ( image_embedder_ != nullptr )
-                    stats += image_embedder_->getRequiredMemory( imageContext( context ) );
+                    stats += image_embedder_->getRequiredMemory( imageContext( *image_embedder_, context ) );
+            }
 
+            if constexpr ( kVisionTowerRuns )
+            {
                 if ( vision_tower_ != nullptr )
-                    stats += vision_tower_->getRequiredMemory( imageContext( context ).withInstalledOutput( context.isInferenceMode() ) );
+                {
+                    stats += vision_tower_->getRequiredMemory(
+                        imageContext( *vision_tower_, context ).withInstalledOutput( context.isInferenceMode() ) );
+                }
             }
 
             const std::size_t granularity = context.getAllocationGranularity();
@@ -1076,12 +1097,15 @@ namespace Mila::Dnn
 
         // The base sums children; when tied, lm_head shares the embedding table, so its
         // elements would be counted twice. Subtract them once to match getMemoryStats (D7).
+        // The image part is not a child, so its own are added.
         dim_t parameterCount() const override
         {
             dim_t count = NetworkBase::parameterCount();
 
             if ( tie_word_embeddings_ && lm_head_ )
                 count -= lm_head_->parameterCount();
+
+            visitImagePart( [&count]( const auto& part ) { count += part.parameterCount(); } );
 
             return count;
         }
@@ -1286,19 +1310,13 @@ namespace Mila::Dnn
                     drafter_->build( drafterContext( context ) );
             }
 
-            if constexpr ( kImagesRun )
+            if constexpr ( kVisionTowerRuns )
             {
-                if ( image_embedder_ != nullptr )
-                    image_embedder_->build( imageContext( context ) );
-
-                if ( vision_tower_ != nullptr )
-                {
-                    if ( context.isInferenceMode() )
-                        vision_tower_->installBlock( block_workspace_.block );
-
-                    vision_tower_->build( imageContext( context ) );
-                }
+                if ( vision_tower_ != nullptr && context.isInferenceMode() )
+                    vision_tower_->installBlock( block_workspace_.block );
             }
+
+            visitImagePart( [&]( auto& part ) { part.build( imageContext( part, context ) ); } );
 
             if ( context.isInferenceMode() )
             {
@@ -1365,8 +1383,9 @@ namespace Mila::Dnn
         // The draft model, when addDrafter() selected one; owned by the component tree as well.
         std::shared_ptr<DrafterType> drafter_{ nullptr };
 
-        // What reads an image, when addImageEmbedder() or addVisionTower() selected it: one of the two at most, owned by
-        // the component tree as well.
+        // What reads an image, when addImageEmbedder() or addVisionTower() selected it: one of the two at most. Held here and
+        // not among the components, whose precision is the decoder's. Shared pointers, since one may hold a type that this
+        // device never completes.
         std::shared_ptr<ImageEmbedderType> image_embedder_{ nullptr };
         std::shared_ptr<VisionTowerType> vision_tower_{ nullptr };
 
@@ -1606,13 +1625,30 @@ namespace Mila::Dnn
             IExecutionContext* context_;
         };
 
-        // The tower's operations exist only where images run, so its type is not named anywhere else.
         bool hasImageInput() const noexcept
         {
-            if constexpr ( kImagesRun )
-                return image_embedder_ != nullptr || vision_tower_ != nullptr;
-            else
-                return false;
+            bool found = false;
+            visitImagePart( [&found]( const auto& ) { found = true; } );
+
+            return found;
+        }
+
+        /// Call the action with the image embedder or the vision tower; not at all without one. Each type is named only where
+        /// its operations exist.
+        template<typename TAction>
+        void visitImagePart( [[maybe_unused]] TAction&& action ) const
+        {
+            if constexpr ( kImageEmbedderRuns )
+            {
+                if ( image_embedder_ != nullptr )
+                    action( *image_embedder_ );
+            }
+
+            if constexpr ( kVisionTowerRuns )
+            {
+                if ( vision_tower_ != nullptr )
+                    action( *vision_tower_ );
+            }
         }
 
         void requireImagesFit( const char* caller, dim_t model_dim, dim_t tokens ) const
@@ -1679,10 +1715,7 @@ namespace Mila::Dnn
                     const dim_t row = placed.position - first;
                     auto rows = embeddings.view( shape_t{ 1, placed.image.tokens(), width }, row * width );
 
-                    const TensorType& soft_tokens =
-                        vision_tower_ != nullptr ? vision_tower_->embed( placed.image ) : image_embedder_->embed( placed.image );
-
-                    copy( soft_tokens, rows, this->getExecutionContext() );
+                    visitImagePart( [&]( auto& part ) { copy( part.embed( placed.image ), rows, this->getExecutionContext() ); } );
                     std::fill_n( bounds.begin() + row, placed.image.tokens(), placed.end() - 1 );
                 }
 
@@ -1704,16 +1737,18 @@ namespace Mila::Dnn
             }
         }
 
-        /// The context the image embedder or the vision tower is built and priced at: one image of the most tokens it is given.
-        BuildContext imageContext( const BuildContext& context ) const
-            requires ( kImagesRun )
+        /// The context the image embedder is built and priced at: one image of the most patches it is given.
+        static BuildContext imageContext( const ImageEmbedderType& embedder, const BuildContext& context )
         {
-            if ( vision_tower_ != nullptr )
-                return context.forChild( shape_t{ 1, vision_tower_->getConfig().getMaxTokens(), vision_tower_->squareDim() } );
-
-            const GemmaImageEmbedderConfig& image_config = image_embedder_->getConfig();
+            const GemmaImageEmbedderConfig& image_config = embedder.getConfig();
 
             return context.forChild( shape_t{ 1, image_config.getMaxPatches(), image_config.getPatchDim() } );
+        }
+
+        /// The context the vision tower is built and priced at: one image of the most tokens it is given.
+        static BuildContext imageContext( const VisionTowerType& tower, const BuildContext& context )
+        {
+            return context.forChild( shape_t{ 1, tower.getConfig().getMaxTokens(), tower.squareDim() } );
         }
 
         /// The context the draft model is built and priced at: the network's context, at the draft model's width.
@@ -1769,10 +1804,10 @@ namespace Mila::Dnn
         /// The bytes the vision tower needs of the blocks' workspace, zero without one.
         std::size_t towerBlockBytes( [[maybe_unused]] const BuildContext& context ) const
         {
-            if constexpr ( kImagesRun )
+            if constexpr ( kVisionTowerRuns )
             {
                 if ( vision_tower_ != nullptr )
-                    return vision_tower_->blockBytes( imageContext( context ) );
+                    return vision_tower_->blockBytes( imageContext( *vision_tower_, context ) );
             }
 
             return 0;

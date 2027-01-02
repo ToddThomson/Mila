@@ -31,17 +31,34 @@ namespace Mila::Deployment
     export inline constexpr std::string_view kImageModality = "image";
 
     /**
-     * @brief Whether this build runs a modality besides text with a model of the architecture on the device type.
+     * @brief Whether a model of the architecture reads pictures on the device type with image weights of @p image_architecture.
      *
-     * @param architecture The architecture as a manifest spells it. One this build does not know runs none.
-     * @param modality     The modality as a manifest spells it: "image", "video" or "audio".
-     * @param device_type  Where the model would run. One this build does not carry runs none.
+     * Two models of one family may read pictures by different parts, one built for a device and the other not, so the
+     * answer is the package's own image weights' and not the family's.
+     *
+     * @param architecture       The model's architecture as a manifest spells it. One this build does not know reads none.
+     * @param image_architecture What the image weights' own metadata says they are.
+     * @param device_type        Where the model would run. One this build does not carry reads none.
      */
-    export [[nodiscard]] bool isSupportedModality(
-        std::string_view architecture, std::string_view modality, Dnn::Compute::DeviceType device_type );
+    export [[nodiscard]] bool readsImageWeights(
+        std::string_view architecture, std::string_view image_architecture, Dnn::Compute::DeviceType device_type );
 
     /// Whether it does on any device type this build carries.
-    export [[nodiscard]] bool isSupportedModality( std::string_view architecture, std::string_view modality );
+    export [[nodiscard]] bool readsImageWeights( std::string_view architecture, std::string_view image_architecture );
+
+    /**
+     * @brief The capabilities a manifest or a record declares, with only the modalities this build runs.
+     *
+     * Pictures are among them when the package carries image weights this build reads, so the claim and the file cannot
+     * disagree. No model's audio or video is run, whatever a manifest written by a newer Mila names.
+     *
+     * @param declared     What the manifest or the record says.
+     * @param architecture The model's architecture as a manifest spells it.
+     * @param images       The package's image weights, or the start of them. Nothing where it carries none.
+     * @throws std::runtime_error when they cannot be read.
+     */
+    export [[nodiscard]] ModelCapabilities supportedCapabilities( ModelCapabilities declared, std::string_view architecture,
+        const std::optional<std::filesystem::path>& images );
 
     /**
      * @brief The attribution a licence requires wherever the model is presented, or empty.
@@ -121,22 +138,12 @@ namespace Mila::Deployment
             return parseWeightQuantization( stored_.record.weight_quantization );
         }
 
-        /**
-         * @brief What the model was trained to do, with only the modalities this build runs.
-         *
-         * A manifest written by a newer Mila may name a modality this one lacks; it is not reported.
-         */
-        [[nodiscard]] ModelCapabilities capabilities() const
-        {
-            ModelCapabilities supported = stored_.record.capabilities;
+        /// What the model was trained to do, with only the modalities this build runs (supportedCapabilities). Pictures are not
+        /// among them where the image weights cannot be read; opening the model says why.
+        [[nodiscard]] ModelCapabilities capabilities() const;
 
-            std::erase_if( supported.modalities, [this]( const std::string& modality )
-                {
-                    return !isSupportedModality( architecture(), modality );
-                } );
-
-            return supported;
-        }
+        /// The image weights the package carries, whichever device reads them. Nothing where it has none.
+        [[nodiscard]] std::optional<std::filesystem::path> imageWeights() const;
 
         /**
          * @brief The draft model to decode with, where the package carries one and this build drafts for its

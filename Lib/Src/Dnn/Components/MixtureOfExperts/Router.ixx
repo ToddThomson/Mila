@@ -569,7 +569,9 @@ namespace Mila::Dnn
             }
 
             auto* weight = static_cast<TensorType*>( norm_->getParameters()[ 0 ] );
-            const float root_size = static_cast<float>( 1.0 / std::sqrt( static_cast<double>( config_.getHiddenSize() ) ) );
+
+            // The integer overload computes in double. Clang 22 loses libstdc++'s double overload here, by which modules are imported.
+            const float root_size = static_cast<float>( 1.0 / std::sqrt( config_.getHiddenSize() ) );
 
             copy( *scale_, *weight, this->getExecutionContext() );
             scale( *weight, root_size, *weight, this->getExecutionContext() );

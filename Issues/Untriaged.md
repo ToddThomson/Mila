@@ -213,3 +213,10 @@ Assistant sets no limit on rounds. Nothing counts searches that found nothing. W
 When a project's chat ends, Mila asks the model for a summary of it, in at most 1,024 tokens, reasoning included. The code calls the number *a starting value, not measured*. In test runs of short chats at +247, Gemma 4 26B-A4B used all of it without writing the summary in 7 chats and wrote 17;
 Gemma 4 12B 9 and 48; Qwen 4 35B-A3B never ran out. The project's list then shows only what the records prove, and the next chat waits 8.7 to 9.5 seconds (26B-A4B) for the failed attempt. The question already says that there is nothing to work out. To look at: whether an aside can be asked with thinking off, and what
 that does to the summary. Found while testing on both MoE models.
+
+## Two runs of the library's tests at once break each other's installed-model tests
+
+`Lib/Tests/Deployment/InstalledModel.Cpu.cpp:41` @ e05db5fb
+
+Each test makes `mila_installed_model_test_N` in the temporary folder, N counted from zero in its own process, so a second MilaTests writes and removes the same folders.
+Alone they pass. A name with the process in it would keep them apart. Whether other tests name a folder the same way was not looked at. Found while running one filter on two cards.

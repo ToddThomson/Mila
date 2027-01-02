@@ -9,7 +9,7 @@ buffer is fetched at `forward()` time, and a decode step is a pure function of d
 Every component and operation is templated on independent axes:
 
 - **`TDeviceType`** (`DeviceType::Cuda` and `DeviceType::Metal`, the two compute backends; `DeviceType::Cpu` is the host, with memory and tensor ops but no compute operations since 2026-10-11; `DeviceType::Rocm` is a device scaffold with no operations) — determines memory resource and kernel dispatch.
-- **`TPrecision`** (`TensorDataType::FP32`, `BF16`, etc.) — activation input and compute type. BF16 is CUDA's reduced-precision target, and FP16 is not used there. **Metal runs FP16 on every chip**, until a measurement shows which chips have native BF16; there is no FP32 model path on Metal (`Specifications/Dnn/Compute/Devices/Metal/MetalBackend.md` 3.2).
+- **`TPrecision`** (`TensorDataType::FP32`, `BF16`, etc.) — activation input and compute type. BF16 is CUDA's reduced-precision target, and FP16 is not used there. **Metal runs FP16 on every chip**, until a measurement shows which chips have native BF16; there is no FP32 model path on Metal (`Specifications/Dnn/Compute/Devices/Metal/MetalBackend.md` 3.2). **The part of a model that reads pictures is BF16 on every device**, whatever its decoder computes in, and the network holds it beside its components rather than among them (`Gemma4Modality.md` 5.3).
 - **`TWeightQuantization`** (on `Linear` only) — compile-time weight quantization policy. Defaults to `NoWeightQuant`. Setting `PerChannelFp8<>`, `PerGroupFp4<128>` or a codebook policy selects the storage format the weights must already carry — no runtime config object.
 
 ## Operation Dispatch — OperationTraits

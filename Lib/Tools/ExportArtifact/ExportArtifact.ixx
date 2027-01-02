@@ -948,12 +948,20 @@ namespace Mila::Tools
 
             const std::string architecture = reader.getWeightsMetadata().architecture;
 
-            // A manifest names only the modalities Mila runs, so one this build does not run is refused at the source.
+            // A manifest names only the modalities Mila runs, and pictures only with the weights that read them.
             for ( const auto& modality : request.capabilities.modalities )
             {
-                if ( !Mila::Deployment::isSupportedModality( architecture, modality ) )
+                const auto images = std::ranges::find( request.other_files, Mila::Distribution::kImageRole,
+                    []( const auto& file ) { return std::string_view( file.first ); } );
+
+                const bool runs = modality == Mila::Deployment::kImageModality && images != request.other_files.end()
+                    && Mila::Deployment::readsImageWeights(
+                        architecture, Serialization::WeightsReader( images->second ).getWeightsMetadata().architecture );
+
+                if ( !runs )
                 {
-                    std::cerr << std::format( "This build of Mila does not run the '{}' modality with '{}' models.\n", modality, architecture );
+                    std::cerr << std::format( "This build of Mila does not run the '{}' modality with '{}' models and the files given"
+                        " (--file image=<path> gives a model's image weights).\n", modality, architecture );
 
                     return 2;
                 }

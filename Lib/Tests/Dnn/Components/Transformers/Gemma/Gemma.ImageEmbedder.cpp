@@ -1,6 +1,6 @@
 /**
- * @file Gemma.ImageEmbedder.Cuda.cpp
- * @brief Gemma 4 12B's image embedder: its output against HuggingFace's, its price against its build, and its refusals.
+ * @file Gemma.ImageEmbedder.cpp
+ * @brief Gemma 4 12B's image embedder on the build's device: its output against HuggingFace's, its price against its build, and its refusals.
  *
  * The weights and the reference, where they are on disk:
  *     python Gemma/convert_image.py --model google/gemma-4-12B-it-qat-q4_0-unquantized \
@@ -32,8 +32,16 @@ namespace Mila::Tests::Dnn::Components::Transformers
 
     namespace
     {
-        using Embedder = GemmaImageEmbedder<DeviceType::Cuda, TensorDataType::BF16>;
-        using DeviceTensor = Tensor<TensorDataType::BF16, CudaDeviceMemoryResource>;
+#ifdef MILA_HAS_METAL
+        constexpr DeviceType kDeviceType = DeviceType::Metal;
+#else
+        constexpr DeviceType kDeviceType = DeviceType::Cuda;
+#endif
+        const DeviceId kDevice( kDeviceType, 0 );
+
+        // BF16 on every device: the weights are, and the patches' projection passes FP16's largest value.
+        using Embedder = GemmaImageEmbedder<kDeviceType, TensorDataType::BF16>;
+        using DeviceTensor = Embedder::TensorType;
         using HostTensor = Tensor<TensorDataType::FP32, CpuMemoryResource>;
 
         /// The processor's soft tokens for one image, the most the embedder is built for.
@@ -59,17 +67,17 @@ namespace Mila::Tests::Dnn::Components::Transformers
         }
     }
 
-    class GemmaImageEmbedderCudaTests : public ::testing::Test
+    class GemmaImageEmbedderTests : public ::testing::Test
     {
     protected:
         void SetUp() override
         {
-            if ( getDeviceCount( DeviceType::Cuda ) == 0 )
+            if ( getDeviceCount( kDeviceType ) == 0 )
             {
-                GTEST_SKIP() << "No CUDA device available";
+                GTEST_SKIP() << "No " << deviceTypeToString( kDeviceType ) << " device available";
             }
 
-            context_ = createExecutionContext( Device::Cuda( 0 ) );
+            context_ = createExecutionContext( kDevice );
         }
 
         std::unique_ptr<Embedder> built( const GemmaImageEmbedderConfig& config, dim_t patches )
@@ -85,7 +93,7 @@ namespace Mila::Tests::Dnn::Components::Transformers
             HostTensor host( Device::Cpu(), shape_t{ 1, patches, static_cast<dim_t>( values.size() ) / patches } );
             std::memcpy( host.data(), values.data(), values.size() * sizeof( float ) );
 
-            DeviceTensor device( Device::Cuda( 0 ), host.shape() );
+            DeviceTensor device( kDevice, host.shape() );
             copy( host, device, context_.get() );
             context_->synchronize();
 
@@ -97,7 +105,7 @@ namespace Mila::Tests::Dnn::Components::Transformers
 
     // Gemma4Modality.md 6, embedder parity. Mila computes in BF16, so its difference from HuggingFace's FP32 output is
     // held to that of HuggingFace's own BF16 run.
-    TEST_F( GemmaImageEmbedderCudaTests, Gemma4_12B_MatchesHuggingFace )
+    TEST_F( GemmaImageEmbedderTests, Gemma4_12B_MatchesHuggingFace )
     {
         const fs::path weights = gemmaData( "gemma4_12b_it_qat_image_bf16.safetensors" );
         const fs::path reference_path = gemmaData( "gemma4_12b_it_qat_image_reference.safetensors" );
@@ -161,11 +169,11 @@ namespace Mila::Tests::Dnn::Components::Transformers
         }
     }
 
-    TEST_F( GemmaImageEmbedderCudaTests, PricesWhatItsBuildAllocates )
+    TEST_F( GemmaImageEmbedderTests, PricesWhatItsBuildAllocates )
     {
         const GemmaImageEmbedderConfig config = tinyConfig();
         const BuildContext context = BuildContext( shape_t{ 1, 24, config.getPatchDim() }, RuntimeMode::Inference, false )
-            .withAllocationGranularity( allocationGranularity( Device::Cuda( 0 ) ) );
+            .withAllocationGranularity( allocationGranularity( kDevice ) );
 
         Embedder embedder( "image", config, context_.get() );
         const MemoryStats priced = embedder.getRequiredMemory( context );
@@ -177,7 +185,7 @@ namespace Mila::Tests::Dnn::Components::Transformers
         EXPECT_GT( allocated.device_parameter_bytes, 0u );
     }
 
-    TEST_F( GemmaImageEmbedderCudaTests, RefusesAGridThePatchesOrTheBuildDoNotHold )
+    TEST_F( GemmaImageEmbedderTests, RefusesAGridThePatchesOrTheBuildDoNotHold )
     {
         const GemmaImageEmbedderConfig config = tinyConfig();
         auto embedder = built( config, 12 );
@@ -192,7 +200,7 @@ namespace Mila::Tests::Dnn::Components::Transformers
         EXPECT_THROW( embedder->forward( too_many, 4, 4 ), std::invalid_argument );
     }
 
-    TEST_F( GemmaImageEmbedderCudaTests, RefusesWeightsThatAreNotAnImageEmbedders )
+    TEST_F( GemmaImageEmbedderTests, RefusesWeightsThatAreNotAnImageEmbedders )
     {
         const fs::path drafter = gemmaData( "gemma4_12b_it_qat_drafter_int6_head.safetensors" );
 

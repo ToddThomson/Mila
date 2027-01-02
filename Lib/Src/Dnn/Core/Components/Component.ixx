@@ -639,15 +639,17 @@ namespace Mila::Dnn
          * Takes the parameter name used to locate the target tensor, and a blob
          * holding serialized tensor metadata and raw bytes.
          *
-         * @throws std::runtime_error if component has no parameters to load.
+         * An override passes a name it does not hold to this one, which refuses it.
+         *
+         * @throws std::runtime_error if the component has no parameter of that name.
          * @throws std::runtime_error if blob shape doesn't match parameter shape.
          */
         virtual void loadParameter(
-            const std::string& /*name*/,
+            const std::string& name,
             const Serialization::ITensorBlob& /*blob*/ )
         {
             throw std::runtime_error(
-                std::format( "Component '{}' does not support parameter loading", getName() ) );
+                std::format( "Component '{}' has no parameter '{}'", getName(), name ) );
         }
 
         /**

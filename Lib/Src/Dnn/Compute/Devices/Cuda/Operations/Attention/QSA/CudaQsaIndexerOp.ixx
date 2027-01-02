@@ -46,6 +46,9 @@ namespace Mila::Dnn::Compute::Cuda::Qsa
         using CudaExecutionContext = ExecutionContext<DeviceType::Cuda>;
         using ConfigType = QsaIndexerConfig;
 
+        /// Whether it turns a row by the position the context holds for it (IExecutionContext::setRotaryPositions).
+        static constexpr bool kReadsRotaryPositions = true;
+
         CudaQsaIndexerOp( IExecutionContext* context, const QsaIndexerConfig& config )
             : context_( validateExecutionContext_<DeviceType::Cuda>( context, "CudaQsaIndexerOp" ) ), config_( config )
         {

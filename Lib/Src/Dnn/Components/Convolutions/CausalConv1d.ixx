@@ -299,7 +299,7 @@ namespace Mila::Dnn
             }
             else
             {
-                this->loadParameter( name, blob );
+                ComponentBase::loadParameter( name, blob );
             }
         }
 

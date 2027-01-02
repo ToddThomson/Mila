@@ -1,5 +1,6 @@
 // Fused prefill attention (MetalBackend.md section 4.5): Q x K^T, the causal softmax and P x V in one kernel, the scores
 // never leaving the threadgroup. Follows GroupedQueryAttention.metal, whose GqaGeometry and gqa_position_of_row it uses.
+// A prompt that holds an image runs the same body with each row's last key read from its bounds (GqaBoundedRows).
 //
 // A threadgroup takes one KV head and a block of query positions; each SIMD-group takes one query head of that KV head's
 // group over TRows of those positions, so every head of the group reads the same keys and values together. Per key tile,
@@ -102,22 +103,15 @@ inline void gqa_flash_store( thread TCooperative& tensor, threadgroup const floa
     }
 }
 
-template<typename TElement, int TRows, int TKeys, int THeadSize, int TSimdgroups>
-kernel void gqa_flash_prefill(
-    device const TElement* query [[buffer(0)]],
-    device const TElement* keys [[buffer(1)]],
-    device const TElement* values [[buffer(2)]],
-    device TElement* output [[buffer(3)]],
-    constant GqaFlashConstants& constants [[buffer(4)]],
-    uint2 group [[threadgroup_position_in_grid]],
-    uint simdgroup [[simdgroup_index_in_threadgroup]],
-    uint lane [[thread_index_in_simdgroup]] )
+template<typename TElement, int TRows, int TKeys, int THeadSize, int TSimdgroups, typename TRowKeys>
+inline void gqa_flash_prefill_rows(
+    device const TElement* query, device const TElement* keys, device const TElement* values, device TElement* output,
+    constant GqaFlashConstants& constants, TRowKeys row_keys, threadgroup GqaFlashShared<TElement, TRows, TKeys, TSimdgroups>& shared,
+    uint2 group, uint simdgroup, uint lane )
 {
     static_assert( THeadSize % kGqaFlashSlice == 0 && THeadSize / kGqaFlashSlice <= 4, "a head of 128, 256, 384 or 512 channels" );
 
     constexpr int kSlices = THeadSize / kGqaFlashSlice;
-
-    threadgroup GqaFlashShared<TElement, TRows, TKeys, TSimdgroups> shared;
 
     constant GqaGeometry& geometry = constants.geometry;
 
@@ -143,10 +137,9 @@ kernel void gqa_flash_prefill(
     const uint attended = geometry.position_offset + geometry.tokens;
     const uint last = attended - 1;
     const bool wrapped = attended > geometry.capacity;
-    const uint first_position = geometry.position_offset + group_first_token;
-    const uint window_start = geometry.window > 0 && first_position + 1 > geometry.window ? first_position + 1 - geometry.window : 0;
-    const uint low = wrapped ? 0 : window_start;
-    const uint high = wrapped ? geometry.capacity : geometry.position_offset + group_last_token + 1;
+    const uint low = wrapped ? 0 : gqa_first_key( geometry, geometry.position_offset + group_first_token );
+    const uint high = wrapped ? geometry.capacity
+        : row_keys.lastKey( geometry.position_offset + group_last_token, group_last_token ) + 1;
 
     const float scale = geometry.attention_scale * M_LOG2E_F;
     const uint query_stride = geometry.heads * THeadSize;
@@ -211,11 +204,11 @@ kernel void gqa_flash_prefill(
         }
 
         // A tile every row of this SIMD-group attends whole needs no mask: no row of the ring reused, no row taken twice, every key at or
-        // before the first row's position and inside the last row's window. After a held prompt, that is nearly every tile.
+        // before the first row's last and inside the last row's window. After a held prompt, that is nearly every tile.
         const uint first_row_position = geometry.position_offset + first_token;
         const uint last_row_position = first_row_position + rows - 1;
-        const uint last_row_first_key = geometry.window > 0 && last_row_position + 1 > geometry.window ? last_row_position + 1 - geometry.window : 0;
-        const bool whole = !wrapped && read == tile && rows == uint( TRows ) && tile + TKeys - 1 <= first_row_position
+        const uint last_row_first_key = gqa_first_key( geometry, last_row_position );
+        const bool whole = !wrapped && read == tile && rows == uint( TRows ) && tile + TKeys - 1 <= row_keys.lastKey( first_row_position, first_token )
             && tile >= last_row_first_key;
 
         if ( !whole )
@@ -231,10 +224,11 @@ kernel void gqa_flash_prefill(
                 const uint column = read + uint( index[0] );
                 const uint row = uint( index[1] );
                 const uint position = first_row_position + row;
-                const uint first_key = geometry.window > 0 && position + 1 > geometry.window ? position + 1 - geometry.window : 0;
+                const uint first_key = gqa_first_key( geometry, position );
                 const uint key = wrapped ? gqa_position_of_row( column, last, geometry.capacity ) : column;
 
-                const bool attends = row < rows && column >= tile && column < high && key <= position && key >= first_key;
+                const bool attends = row < rows && column >= tile && column < high
+                    && key <= row_keys.lastKey( position, first_token + row ) && key >= first_key;
 
                 if ( !attends )
                 {
@@ -357,6 +351,41 @@ kernel void gqa_flash_prefill(
     if constexpr ( kSlices > 3 ) gqa_flash_store( out3, sum, output_rows, query_stride, rows, uint( 3 * kGqaFlashSlice ) );
 }
 
+template<typename TElement, int TRows, int TKeys, int THeadSize, int TSimdgroups>
+kernel void gqa_flash_prefill(
+    device const TElement* query [[buffer(0)]],
+    device const TElement* keys [[buffer(1)]],
+    device const TElement* values [[buffer(2)]],
+    device TElement* output [[buffer(3)]],
+    constant GqaFlashConstants& constants [[buffer(4)]],
+    uint2 group [[threadgroup_position_in_grid]],
+    uint simdgroup [[simdgroup_index_in_threadgroup]],
+    uint lane [[thread_index_in_simdgroup]] )
+{
+    threadgroup GqaFlashShared<TElement, TRows, TKeys, TSimdgroups> shared;
+
+    gqa_flash_prefill_rows<TElement, TRows, TKeys, THeadSize, TSimdgroups>(
+        query, keys, values, output, constants, GqaCausalRows{}, shared, group, simdgroup, lane );
+}
+
+template<typename TElement, int TRows, int TKeys, int THeadSize, int TSimdgroups>
+kernel void gqa_flash_prefill_bounded(
+    device const TElement* query [[buffer(0)]],
+    device const TElement* keys [[buffer(1)]],
+    device const TElement* values [[buffer(2)]],
+    device TElement* output [[buffer(3)]],
+    device const int* last_keys [[buffer(4)]],
+    constant GqaFlashConstants& constants [[buffer(5)]],
+    uint2 group [[threadgroup_position_in_grid]],
+    uint simdgroup [[simdgroup_index_in_threadgroup]],
+    uint lane [[thread_index_in_simdgroup]] )
+{
+    threadgroup GqaFlashShared<TElement, TRows, TKeys, TSimdgroups> shared;
+
+    gqa_flash_prefill_rows<TElement, TRows, TKeys, THeadSize, TSimdgroups>(
+        query, keys, values, output, constants, GqaBoundedRows{ last_keys }, shared, group, simdgroup, lane );
+}
+
 // Query rows a SIMD-group takes, cache rows a tile reads, and the most SIMD-groups a threadgroup holds, by head size: MetalGqaOp's
 // flashTile() states the same.
 #define MILA_GQA_FLASH_PREFILL( element, rows, keys, size, simdgroups )                                                           \
@@ -371,3 +400,15 @@ MILA_GQA_FLASH_PREFILL( half, 8, 64, 512, 8 )
 MILA_GQA_FLASH_PREFILL( bfloat, 16, 64, 128, 8 )
 MILA_GQA_FLASH_PREFILL( bfloat, 16, 64, 256, 8 )
 MILA_GQA_FLASH_PREFILL( bfloat, 8, 64, 512, 8 )
+
+// Rows with bounds of their own, at the two head sizes of a model that reads images by them, Gemma 4's.
+#define MILA_GQA_FLASH_PREFILL_BOUNDED( element, rows, keys, size, simdgroups )                                                   \
+    template [[host_name( "gqa_flash_prefill_bounded_" #element "_" #size )]] kernel void                                        \
+    gqa_flash_prefill_bounded<element, rows, keys, size, simdgroups>(                                                            \
+        device const element*, device const element*, device const element*, device element*, device const int*,              \
+        constant GqaFlashConstants&, uint2, uint, uint );
+
+MILA_GQA_FLASH_PREFILL_BOUNDED( half, 16, 64, 256, 8 )
+MILA_GQA_FLASH_PREFILL_BOUNDED( half, 8, 64, 512, 8 )
+MILA_GQA_FLASH_PREFILL_BOUNDED( bfloat, 16, 64, 256, 8 )
+MILA_GQA_FLASH_PREFILL_BOUNDED( bfloat, 8, 64, 512, 8 )

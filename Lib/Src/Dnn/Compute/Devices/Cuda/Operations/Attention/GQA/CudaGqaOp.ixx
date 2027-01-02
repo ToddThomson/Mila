@@ -108,6 +108,9 @@ namespace Mila::Dnn::Compute::Cuda::Gqa
         using MR = CudaDeviceMemoryResource;
         using TensorType = Tensor<TPrecision, MR>;
         using NativeType = typename Mila::Dnn::Compute::Cuda::TensorDataTypeMap<TPrecision>::device_type;
+
+        /// Whether a prefill limits its rows by the context's key bounds: the fused kernels do, which are BF16's.
+        static constexpr bool kReadsPrefillKeyBounds = std::is_same_v<NativeType, nv_bfloat16>;
         using CacheTensorType = std::conditional_t<kFp8Cache, Tensor<TensorDataType::FP8_E4M3, MR>, TensorType>;
         using CacheNativeType = std::conditional_t<kFp8Cache, __nv_fp8_e4m3, NativeType>;
         using ScaleTensorType = Tensor<TensorDataType::FP32, MR>;

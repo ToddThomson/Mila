@@ -57,6 +57,9 @@ namespace Mila::Dnn::Compute::Metal::Gqa
      * A sliding window's ring (SlidingWindowKvCache, `SlidingWindowKvCache.md`) holds the window and a prefill chunk less one rows, as
      * CUDA's does, position p in row p % rows; prefill's scores keep the context's stride, and only the ring's columns are filled.
      *
+     * Where the context holds key bounds for a chunk (IExecutionContext::setPrefillKeyBounds), each of its rows attends up to its own
+     * bound, in either prefill: the tokens of an image attend each other in both directions (Gemma4Modality.md 5.4).
+     *
      * @tparam TPrecision FP16 or BF16.
      * @tparam TKvPolicy NoKvCompression, PerTokenKvFp8<>, or SlidingWindowKvCache.
      */
@@ -69,6 +72,9 @@ namespace Mila::Dnn::Compute::Metal::Gqa
 
         static constexpr bool kFp8Cache = std::is_same_v<TKvPolicy, PerTokenKvFp8<>>;
         static constexpr bool kBounded = std::is_same_v<TKvPolicy, SlidingWindowKvCache>;
+
+        /// Whether a prefill limits its rows by the context's key bounds.
+        static constexpr bool kReadsPrefillKeyBounds = true;
 
         static_assert( kFp8Cache || kBounded || std::is_same_v<TKvPolicy, NoKvCompression>,
             "Metal's attention carries an uncompressed cache, an FP8 one, or a sliding window's ring" );
@@ -253,6 +259,12 @@ namespace Mila::Dnn::Compute::Metal::Gqa
             return head_size == 128 || head_size == 256 || head_size == 512;
         }
 
+        /// Whether it runs there for rows with key bounds of their own: the head sizes of a model that reads images by them, Gemma 4's.
+        static bool supportsBoundedFlashPrefill( dim_t head_size )
+        {
+            return head_size == 256 || head_size == 512;
+        }
+
         /**
          * @brief Whether the unfused pipeline is the faster prefill at `head_size` where it is given a block of score rows.
          *
@@ -264,7 +276,11 @@ namespace Mila::Dnn::Compute::Metal::Gqa
             return !kFp8Cache && head_size == 512;
         }
 
-        /// @throws std::invalid_argument Past the cache. @throws std::logic_error When no cache or workspace is in place.
+        /**
+         * @throws std::invalid_argument Past the cache.
+         * @throws std::logic_error When no cache or workspace is in place, or the context holds another chunk's key bounds, or bounds at
+         *         a head size whose fused prefill reads none.
+         */
         void prefill( const ITensor& q, const ITensor& k, const ITensor& v, ITensor& output, dim_t position_offset ) override
         {
             requireReady();
@@ -290,6 +306,15 @@ namespace Mila::Dnn::Compute::Metal::Gqa
                     "MetalGqaOp::prefill: {} tokens are past the {}-token prefill chunk the sliding window's ring was built for", tokens, prefill_chunk_ ) );
             }
 
+            // Null for a causal chunk, and otherwise each row's last key.
+            const int* const last_keys = context_->getPrefillKeyBounds( offset, tokens );
+
+            if ( last_keys != nullptr && use_flash_prefill_ && !supportsBoundedFlashPrefill( head_size_ ) )
+            {
+                throw std::logic_error( std::format(
+                    "MetalGqaOp::prefill: the fused prefill reads no key bounds at a head of {} channels", head_size_ ) );
+            }
+
             const Geometry geometry = geometryFor( tokens, offset );
             const int group_size = heads_ / kv_heads_;
 
@@ -298,7 +323,7 @@ namespace Mila::Dnn::Compute::Metal::Gqa
             if ( use_flash_prefill_ )
             {
                 // The cache rows that hold the positions the chunk's queries see: all of them, or the whole ring once it has wrapped.
-                flashPrefill( q, output, geometry, std::min( offset + tokens, cache_rows_ ) );
+                flashPrefill( q, output, geometry, std::min( offset + tokens, cache_rows_ ), last_keys );
 
                 return;
             }
@@ -314,7 +339,10 @@ namespace Mila::Dnn::Compute::Metal::Gqa
             for ( int first = 0; first < tokens; first += block )
             {
                 const int block_tokens = std::min( block, tokens - first );
-                const int block_attended = offset + first + block_tokens;
+
+                // No bound falls from one row to the next, so the block's last row sees the most.
+                const int* const block_last_keys = last_keys != nullptr ? last_keys + first : nullptr;
+                const int block_attended = 1 + ( block_last_keys != nullptr ? block_last_keys[block_tokens - 1] : offset + first + block_tokens - 1 );
                 const int block_columns = std::min( block_attended, cache_rows_ );
                 const std::size_t block_elements = static_cast<std::size_t>( block_tokens ) * heads_ * head_size_;
 
@@ -341,7 +369,7 @@ namespace Mila::Dnn::Compute::Metal::Gqa
                             query, keys, scores, group_size * block_tokens, head_size_, block_columns, capacity_ } );
                     }
 
-                    encodeSoftmax( block_geometry, block_attended, static_cast<std::size_t>( block_tokens ) * heads_ );
+                    encodeSoftmax( block_geometry, block_attended, static_cast<std::size_t>( block_tokens ) * heads_, block_last_keys );
 
                     for ( int group = 0; group < kv_heads_; ++group )
                     {
@@ -427,6 +455,12 @@ namespace Mila::Dnn::Compute::Metal::Gqa
                 prefill( q, k, v, output, position_offset );
 
                 return;
+            }
+
+            if ( context_->getPrefillKeyBounds( position_offset, tokens ) != nullptr )
+            {
+                throw std::logic_error(
+                    "MetalGqaOp::prefillSelected: a selection is its own key bound, and this prefill carries others" );
             }
 
             writeKeysValues( k, v, position_offset );
@@ -939,9 +973,9 @@ namespace Mila::Dnn::Compute::Metal::Gqa
                 : std::format( "{}_{}_any", family, MetalTensorDataTypeMap<TPrecision>::kernel_type );
         }
 
-        [[nodiscard]] static std::string flashKernelName( dim_t head_size )
+        [[nodiscard]] static std::string flashKernelName( std::string_view family, dim_t head_size )
         {
-            return std::format( "gqa_flash_prefill_{}_{}", MetalTensorDataTypeMap<TPrecision>::kernel_type, head_size );
+            return std::format( "{}_{}_{}", family, MetalTensorDataTypeMap<TPrecision>::kernel_type, head_size );
         }
 
         // Every kernel this op may dispatch, resolved once when it is constructed: a dispatch names none. One this cache format or
@@ -965,6 +999,7 @@ namespace Mila::Dnn::Compute::Metal::Gqa
             MetalPipeline permute_query{ nullptr };
             MetalPipeline unpermute_output{ nullptr };
             MetalPipeline prefill_softmax{ nullptr };
+            MetalPipeline prefill_softmax_bounded{ nullptr };
             MetalPipeline large_value_tiles{ nullptr };
             MetalPipeline small_value_tiles{ nullptr };
             MetalPipeline value_elements{ nullptr };
@@ -975,6 +1010,10 @@ namespace Mila::Dnn::Compute::Metal::Gqa
             /// The fused prefill and what its kernel reports, at the head sizes that have one.
             MetalPipeline flash_prefill{ nullptr };
             MetalKernelLimits flash_limits;
+
+            /// The same for rows with key bounds of their own.
+            MetalPipeline flash_prefill_bounded{ nullptr };
+            MetalKernelLimits flash_bounded_limits;
         };
 
         [[nodiscard]] static Pipelines resolvePipelines( MetalKernelLibrary& kernels, dim_t head_size, bool selects )
@@ -996,6 +1035,7 @@ namespace Mila::Dnn::Compute::Metal::Gqa
             pipelines.permute_query = kernels.pipeline( kernelName( "gqa_permute_query" ) );
             pipelines.unpermute_output = kernels.pipeline( kernelName( "gqa_unpermute_output" ) );
             pipelines.prefill_softmax = kernels.pipeline( kernelName( "gqa_prefill_softmax" ) );
+            pipelines.prefill_softmax_bounded = kernels.pipeline( kernelName( "gqa_prefill_softmax_bounded" ) );
             pipelines.large_value_tiles = kernels.pipeline( std::format(
                 "gqa_value_tiles_{}_{}_{}_{}", MetalTensorDataTypeMap<TPrecision>::kernel_type, kLargeTileRows, kTileColumns, 4 ) );
             pipelines.small_value_tiles = kernels.pipeline( std::format(
@@ -1009,8 +1049,14 @@ namespace Mila::Dnn::Compute::Metal::Gqa
 
             if ( supportsFlashPrefill( head_size ) )
             {
-                pipelines.flash_prefill = kernels.pipeline( flashKernelName( head_size ) );
-                pipelines.flash_limits = kernels.limits( flashKernelName( head_size ) );
+                pipelines.flash_prefill = kernels.pipeline( flashKernelName( "gqa_flash_prefill", head_size ) );
+                pipelines.flash_limits = kernels.limits( flashKernelName( "gqa_flash_prefill", head_size ) );
+            }
+
+            if ( supportsBoundedFlashPrefill( head_size ) )
+            {
+                pipelines.flash_prefill_bounded = kernels.pipeline( flashKernelName( "gqa_flash_prefill_bounded", head_size ) );
+                pipelines.flash_bounded_limits = kernels.limits( flashKernelName( "gqa_flash_prefill_bounded", head_size ) );
             }
 
             return pipelines;
@@ -1032,14 +1078,19 @@ namespace Mila::Dnn::Compute::Metal::Gqa
             context_->dispatch( pipeline, buffers, std::as_bytes( std::span( &geometry, 1 ) ), elements );
         }
 
-        void encodeSoftmax( const Geometry& geometry, int attended, std::size_t rows ) const
+        /// @param last_keys Each query position's last key, or null for a causal block.
+        void encodeSoftmax( const Geometry& geometry, int attended, std::size_t rows, const int* last_keys ) const
         {
+            std::vector<const void*> buffers{ preatt_->rawData(), attentionBuffer()->rawData() };
+
+            if ( last_keys != nullptr )
+                buffers.push_back( last_keys );
+
             // Two sets of constants: the geometry at one index and the attended width at the next.
-            const std::array<const void*, 2> buffers{ preatt_->rawData(), attentionBuffer()->rawData() };
             const struct { Geometry geometry; std::uint32_t attended; } constants{ geometry, static_cast<std::uint32_t>( attended ) };
 
             context_->dispatchThreadgroupsWithTwoConstants(
-                pipelines_.prefill_softmax, buffers,
+                last_keys != nullptr ? pipelines_.prefill_softmax_bounded : pipelines_.prefill_softmax, buffers,
                 std::as_bytes( std::span( &constants.geometry, 1 ) ), std::as_bytes( std::span( &constants.attended, 1 ) ), rows, 1 );
         }
 
@@ -1140,8 +1191,13 @@ namespace Mila::Dnn::Compute::Metal::Gqa
             context_->zeroBytes( tensor.rawData(), occupiedTensorBytes( tensor ) );
         }
 
-        /// Q x K^T, the causal softmax and P x V in one kernel, from Q's own layout to the output's (`MetalBackend.md` section 4.5).
-        void flashPrefill( const ITensor& q, ITensor& output, const Geometry& geometry, int columns ) const
+        /**
+         * @brief Q x K^T, the softmax and P x V in one kernel, from Q's own layout to the output's (`MetalBackend.md` section 4.5).
+         *
+         * @param columns   The cache rows that hold a position the chunk's queries see.
+         * @param last_keys Each query position's last key, or null for a causal chunk.
+         */
+        void flashPrefill( const ITensor& q, ITensor& output, const Geometry& geometry, int columns, const int* last_keys ) const
         {
             if ( !supportsFlashPrefill( head_size_ ) )
             {
@@ -1158,7 +1214,7 @@ namespace Mila::Dnn::Compute::Metal::Gqa
 
             const int group_size = heads_ / kv_heads_;
 
-            const MetalKernelLimits& limits = pipelines_.flash_limits;
+            const MetalKernelLimits& limits = last_keys != nullptr ? pipelines_.flash_bounded_limits : pipelines_.flash_limits;
             const std::size_t most_simdgroups = std::min<std::size_t>( static_cast<std::size_t>( tile.most_simdgroups ),
                 limits.max_total_threads_per_threadgroup / limits.thread_execution_width );
 
@@ -1174,7 +1230,7 @@ namespace Mila::Dnn::Compute::Metal::Gqa
             {
                 throw std::invalid_argument( std::format(
                     "MetalGqaOp: the fused prefill cannot split {} query heads to a KV head into threadgroups of {} SIMD-groups, the most "
-                    "this device gives {}", group_size, most_simdgroups, flashKernelName( head_size_ ) ) );
+                    "this device gives it at a head of {} channels", group_size, most_simdgroups, head_size_ ) );
             }
 
             const int head_splits = group_size / heads_per_threadgroup;
@@ -1184,7 +1240,16 @@ namespace Mila::Dnn::Compute::Metal::Gqa
             const std::size_t simdgroups = static_cast<std::size_t>( heads_per_threadgroup * blocks );
             const std::size_t position_groups = static_cast<std::size_t>( ( geometry.tokens + positions - 1 ) / positions ) * head_splits;
 
-            const MetalPipeline pipeline = pipelines_.flash_prefill;
+            const auto dispatch = [&]( const void* keys, const void* values, const FlashConstants& constants, std::size_t kv_head_groups )
+            {
+                std::vector<const void*> buffers{ q.rawData(), keys, values, output.rawData() };
+
+                if ( last_keys != nullptr )
+                    buffers.push_back( last_keys );
+
+                context_->dispatchThreadgroups( last_keys != nullptr ? pipelines_.flash_prefill_bounded : pipelines_.flash_prefill, buffers,
+                    std::as_bytes( std::span( &constants, 1 ) ), position_groups, kv_head_groups, simdgroups );
+            };
 
             FlashConstants constants{ geometry, 0, 0, static_cast<std::uint32_t>( positions ),
                 static_cast<std::uint32_t>( heads_per_threadgroup ), static_cast<std::uint32_t>( head_splits ) };
@@ -1193,9 +1258,7 @@ namespace Mila::Dnn::Compute::Metal::Gqa
             {
                 constants.kv_stride = static_cast<std::uint32_t>( cache_rows_ * head_size_ );
 
-                context_->dispatchThreadgroups( pipeline,
-                    std::array<const void*, 4>{ q.rawData(), key_cache_->rawData(), value_cache_->rawData(), output.rawData() },
-                    std::as_bytes( std::span( &constants, 1 ) ), position_groups, static_cast<std::size_t>( batches_ * kv_heads_ ), simdgroups );
+                dispatch( key_cache_->rawData(), value_cache_->rawData(), constants, static_cast<std::size_t>( batches_ * kv_heads_ ) );
             } else {
                 // Every row a tile can read, written or not: unwritten ones are cleared codes with a zero scale.
                 const int rows_read = std::min( cache_rows_, std::max( columns, tile.keys ) );
@@ -1209,9 +1272,7 @@ namespace Mila::Dnn::Compute::Metal::Gqa
 
                     constants.first_kv_head = static_cast<std::uint32_t>( kv_head_of_batch );
 
-                    context_->dispatchThreadgroups( pipeline,
-                        std::array<const void*, 4>{ q.rawData(), expanded, expanded + half_bytes, output.rawData() },
-                        std::as_bytes( std::span( &constants, 1 ) ), position_groups, 1, simdgroups );
+                    dispatch( expanded, expanded + half_bytes, constants, 1 );
                 }
             }
         }

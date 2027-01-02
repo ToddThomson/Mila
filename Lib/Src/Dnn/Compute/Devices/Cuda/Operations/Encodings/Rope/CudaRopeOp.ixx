@@ -84,6 +84,9 @@ namespace Mila::Dnn::Compute::Cuda::Rope
         using CudaExecutionContext = ExecutionContext<DeviceType::Cuda>;
         using ConfigType = RopeConfig;
 
+        /// Whether it turns a row by the position the context holds for it (IExecutionContext::setRotaryPositions).
+        static constexpr bool kReadsRotaryPositions = true;
+
         CudaRopeOp( IExecutionContext* context, const RopeConfig& config )
             : context_( validateExecutionContext_<DeviceType::Cuda>( context, "CudaRopeOp" ) ), config_( config )
         {

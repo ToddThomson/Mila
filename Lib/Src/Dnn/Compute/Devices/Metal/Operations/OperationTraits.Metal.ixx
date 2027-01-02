@@ -20,6 +20,7 @@ import Compute.MetalPerLayerEmbeddingOp;
 import Compute.MetalNextTokenLogProbabilityOp;
 import Compute.MetalQsaIndexerOp;
 import Compute.MetalResidualOp;
+import Compute.MetalLayerNormOp;
 import Compute.MetalRmsNormOp;
 import Compute.MetalRopeOp;
 import Compute.MetalRouterOp;
@@ -197,6 +198,13 @@ namespace Mila::Dnn::Compute
     struct OperationTraits<OperationType::TokenEmbeddingOp, DeviceType::Metal, TPrecision, PerGroupInt6<32>>
     {
         using type = Metal::TokenEmbedding::MetalTokenEmbeddingOp<TPrecision, PerGroupInt6<32>>;
+    };
+
+    template<TensorDataType TPrecision>
+        requires ( TPrecision == TensorDataType::FP16 || TPrecision == TensorDataType::BF16 )
+    struct OperationTraits<OperationType::LayerNormOp, DeviceType::Metal, TPrecision, void>
+    {
+        using type = Metal::LayerNorm::MetalLayerNormOp<TPrecision>;
     };
 
     template<>

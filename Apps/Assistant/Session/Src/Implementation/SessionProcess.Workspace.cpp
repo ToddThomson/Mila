@@ -94,7 +94,7 @@ namespace Mila::Assistant
                 { "is_model_default", !chosen.presence_penalty } };
         }
 
-        // The modalities this build runs for the resident model, from the library's own answer.
+        // What the resident model was loaded to read besides text, from the library's own answer.
         nlohmann::ordered_json modalities = nlohmann::ordered_json::array();
 
         if ( resident )
@@ -102,12 +102,6 @@ namespace Mila::Assistant
             for ( const std::string& modality : model_.agent().model().capabilities().modalities )
             {
                 modalities.push_back( modality );
-            }
-
-            // Asked of the model itself, which reads pictures only where its package carries their weights.
-            if ( model_.agent().model().model().readsImages() && !std::ranges::contains( modalities, nlohmann::ordered_json( "image" ) ) )
-            {
-                modalities.push_back( "image" );
             }
         }
 

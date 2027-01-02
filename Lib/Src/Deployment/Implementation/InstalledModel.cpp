@@ -1,6 +1,6 @@
 /**
  * @file InstalledModel.cpp
- * @brief Which input besides text this build runs, asked of each architecture's own model. The interface is InstalledModel.ixx.
+ * @brief Which pictures this build reads, asked of each architecture's own model. The interface is InstalledModel.ixx.
  */
 
 module Deployment.InstalledModel;
@@ -20,6 +20,9 @@ import Compute.OperationTraits;
 import Dnn.TensorOps;
 import Dnn.Components.MixtureOfExperts;
 import Dnn.Models.Architectures;
+import Distribution.ModelCapabilities;
+import Distribution.ModelManifest;
+import Serialization.WeightsReader;
 
 namespace Mila::Deployment
 {
@@ -29,7 +32,7 @@ namespace Mila::Deployment
     namespace
     {
         template<DeviceType TDeviceType>
-        bool readsImagesOn( std::string_view architecture )
+        bool readsImageWeightsOn( std::string_view architecture, std::string_view image_architecture )
         {
             bool reads = false;
 
@@ -41,8 +44,8 @@ namespace Mila::Deployment
                     {
                         using Model = typename Architecture::template Model<TDeviceType, DeviceTypeTraits<TDeviceType>::language_model_precision>;
 
-                        if constexpr ( requires { Model::kReadsImages; } )
-                            reads = Model::kReadsImages;
+                        if constexpr ( requires { Model::readsImageWeights( image_architecture ); } )
+                            reads = Model::readsImageWeights( image_architecture );
                     }
                 } );
 
@@ -50,22 +53,18 @@ namespace Mila::Deployment
         }
     }
 
-    bool isSupportedModality( std::string_view architecture, std::string_view modality, DeviceType device_type )
+    bool readsImageWeights( std::string_view architecture, std::string_view image_architecture, DeviceType device_type )
     {
-        // No model's audio or video input is built.
-        if ( modality != kImageModality )
-            return false;
-
         switch ( device_type )
         {
         #ifdef MILA_HAS_CUDA
             case DeviceType::Cuda:
-                return readsImagesOn<DeviceType::Cuda>( architecture );
+                return readsImageWeightsOn<DeviceType::Cuda>( architecture, image_architecture );
         #endif
 
         #ifdef MILA_HAS_METAL
             case DeviceType::Metal:
-                return readsImagesOn<DeviceType::Metal>( architecture );
+                return readsImageWeightsOn<DeviceType::Metal>( architecture, image_architecture );
         #endif
 
             default:
@@ -73,9 +72,45 @@ namespace Mila::Deployment
         }
     }
 
-    bool isSupportedModality( std::string_view architecture, std::string_view modality )
+    bool readsImageWeights( std::string_view architecture, std::string_view image_architecture )
     {
-        return isSupportedModality( architecture, modality, DeviceType::Cuda )
-            || isSupportedModality( architecture, modality, DeviceType::Metal );
+        return readsImageWeights( architecture, image_architecture, DeviceType::Cuda )
+            || readsImageWeights( architecture, image_architecture, DeviceType::Metal );
+    }
+
+    std::optional<std::filesystem::path> InstalledModel::imageWeights() const
+    {
+        for ( const auto& file : stored_.record.files )
+        {
+            const auto path = stored_.file_paths.find( file.path );
+
+            if ( file.role == kImageRole && path != stored_.file_paths.end() )
+                return path->second;
+        }
+
+        return std::nullopt;
+    }
+
+    ModelCapabilities supportedCapabilities( ModelCapabilities declared, std::string_view architecture,
+        const std::optional<std::filesystem::path>& images )
+    {
+        declared.modalities.clear();
+
+        if ( images && readsImageWeights( architecture, Serialization::WeightsReader( *images ).getWeightsMetadata().architecture ) )
+            declared.modalities.emplace_back( kImageModality );
+
+        return declared;
+    }
+
+    ModelCapabilities InstalledModel::capabilities() const
+    {
+        try
+        {
+            return supportedCapabilities( stored_.record.capabilities, architecture(), imageWeights() );
+        }
+        catch ( const std::exception& )
+        {
+            return supportedCapabilities( stored_.record.capabilities, architecture(), std::nullopt );
+        }
     }
 }

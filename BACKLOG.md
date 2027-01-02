@@ -60,9 +60,10 @@ fixes a defect, and new work for it goes to `Vnext.md`.
 `in progress` · `gemma` · `mila-src` · `agents` · `apps`
 
 The 12B takes images with no encoder: each 48-pixel patch goes through one small embedder into the decoder. On Windows with CUDA it answers
-about a picture's file as HuggingFace does, through the library, `Mila::Agents` and Mila Assistant. Left: the image file in the published
-package; Metal's part, which is the mask its prefill refuses today and an FP16
-`LayerNorm`; the decoders of macOS and Linux; then Chat (`/image`), and the inference server's content blocks in both protocols, over the
+about a picture's file as HuggingFace does, through the library, `Mila::Agents` and Mila Assistant. On a Mac the model does too, given a picture already
+decoded. Left: the image file in the published
+package; the decoders of macOS and Linux, without which no program there can open a picture and which come before the package's image file, since
+a Mac plans for pictures as soon as the package has it; then Chat (`/image`), and the inference server's content blocks in both protocols, over the
 binding, once their decoder is contained. Audio is v0.22.0's.
 
 Gate: embedder parity against HuggingFace, then token for token on an image prompt, on CUDA and on Metal; Mila Assistant, Chat
@@ -74,8 +75,8 @@ and the inference server each answer about an attached image, and refuse one by 
 
 `in progress` · `gemma` · `metal` · `mila-src`
 
-On CUDA the model reads a picture through its tower as HuggingFace does, at the context it has for text. Metal has no operation for the tower's attention or its pooling, and its prefill refuses
-the picture's mask, which is the 12B's entry above. A Mac's memory is one, so its tower stays where it is loaded and only the working memory is shared.
+On CUDA the model reads a picture through its tower as HuggingFace does, at the context it has for text. Metal has no operation for the tower's attention or its pooling, so on a Mac
+the model is planned for text alone. A Mac's memory is one, so its tower stays where it is loaded and only the working memory is shared.
 
 Gate: on Metal, tower parity against HuggingFace, then an image prompt token for token, at a context the plan states.
 

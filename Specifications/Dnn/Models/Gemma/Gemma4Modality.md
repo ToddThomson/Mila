@@ -5,7 +5,7 @@ an image reaches the model from every application.
 
 *Status: design, 2026-10-04; on CUDA the 12B reads a picture from its file, through the library, `Mila::Agents` and Mila Assistant
 (`0.21.0-dev+237`), and the 26B-A4B reads one through its vision tower, whose weights wait in host memory where the card has no room for them (`0.21.0-dev+251`, 4.1). Its package on the local hub carries the image file.
-Metal, Chat, the inference server and the 12B's package are left. Everything here is built on CUDA and on
+On Metal the 12B reads a prepared picture as HuggingFace does (`0.21.0-dev+252`); macOS's and Linux's picture decoders, the 26B's tower on Metal, Chat, the inference server and the 12B's package are left. Everything here is built on CUDA and on
 Metal. **Images are v0.21.0's**, in every application, for every model that accepts them (5.7, decided 2026-12-27). **Video
 is the last work of v0.21.0**, done only if everything else is finished (5.8), and **audio is v0.22.0's** (both decided
 2026-12-28). Section 1 answers the two questions that sized Gemma's image path, which closed their BACKLOG entry; the work
@@ -200,12 +200,20 @@ The image path is built for every load whose package carries it, unless the prog
 allocates nothing and its weights stay in the file. Built so far: `Request::withImageWeights` selects the image path with its file, the plan
 carries it to the load, and the families that have none refuse the request.
 
-- `GemmaImageEmbedder` (2.2), built on CUDA. It takes one image's patches in reading order and the grid's width and height, which
+- `GemmaImageEmbedder` (2.2), built on CUDA and on Metal. It takes one image's patches in reading order and the grid's width and height, which
   is all their positions need. The position table is a `TokenEmbedding` of 2,240 rows, column p's vector at row 2p and row p's at
   2p + 1, so the lookup needed no new operation.
 - `LayerNorm` in BF16, which the embedder runs three times: the precision the weights are published in, rather than an embedder at
-  FP32 (*decided* 2026-12-28). CUDA's kernel (`LayerNorm.Bf16.cu`) is forward only, over contiguous rows. Metal has no `LayerNorm`,
-  and gains one at FP16, as every operation there.
+  FP32 (*decided* 2026-12-28). CUDA's kernel (`LayerNorm.Bf16.cu`) is forward only, over contiguous rows, and so is Metal's
+  (`LayerNorm.metal`, in FP16 and BF16).
+- **The image part computes in BF16 on every device, whatever the decoder computes in** (*decided* 2026-12-31). On Metal the decoder is
+  FP16, and the embedder cannot be: the product of its first `Linear`, `patch_dense`, reaches 179,120 on the harbour picture, where FP16 holds 65,504
+  (*measured* 2026-12-31 from the published weights). Its soft tokens stay under 66 and are converted to FP16 as they are placed. The network
+  holds the image part beside its components, which share the decoder's precision, and counts its parameters and memory with theirs.
+- **Where images run is asked of the device's operations**, never written as a device's name: the embedder where prefill attention reads key bounds (5.4) and
+  `LayerNorm` exists at BF16, the tower where its attention and pooling exist too. A device gains images by gaining the operations. **Whether a
+  model reads images is asked of its image weights' own architecture** (`readsImageWeights`), since one family has both an embedder
+  and a tower: on a Mac the 12B's `gemma_image` is read, and the 26B-A4B, whose `gemma_vision_tower` is not, is planned for text.
 - `GemmaMultimodalEmbedder`: RMSNorm without scale, then a `Linear`. The 12B's image and audio paths and the
   26B's tower all end in it.
 - Soft-token placement: overwrite rows of the token embedding's output with the embedder's, before
@@ -261,8 +269,14 @@ another chunk.
 the 12B Q4_0 through ProfileModel against a build of `+34`, alternating two rounds of five runs: 8K +0.45%, 32K
 -0.27%, inside the 1.5% the baseline itself moved between rounds (RTX 5060 Ti).
 
-**Not built on Metal.** Its execution context keeps the base's `setPrefillKeyBounds`, which refuses bounds, so an image
-cannot run on a Mac. Attention's prefill there needs the same bound for each row, under the same gate.
+**Built on Metal 2026-12-31** (`0.21.0-dev+252`). The checks on the bounds are one class for both devices, `PrefillKeyBounds`, and the Metal context
+keeps them, one int a row, in the allocation its decode position is in. Both prefills there read them: the fused kernel at head sizes 256 and 512, and
+the unfused softmax, whose blocks of query positions score as many keys as their last row sees. Each is a second instance of the same kernel body,
+so text runs the instances it ran before. A chunk with bounds is refused by the fused kernel at a head of 128, which no model that reads images has, and by a
+key selection, as on CUDA. Gated by `GqaMetalKeyBounds` in `GroupedQueryAttention.Metal.cpp`: against exact attention, bounded is no more than 1.25 times as far as
+causal, over the global cache, the ring, an FP8 cache and blocks that end inside a run; bounds that are each row's own position give the causal kernels' bits.
+Text is unchanged on the M1 Pro: the 2,166 attention outputs its tests produce are the same bits as before, and the 12B Q4_0 has the same plan (262,144 tokens, chunk
+1,024, 11.557 GiB) at the same rates (*measured*, 512 tokens of prompt then 128: 156.7 and 22.0 tokens a second, before it 156.5 and 21.9).
 
 ### 5.5 Weights
 
@@ -329,7 +343,7 @@ patches span two frames (`../Qwen4/Qwen4-MoE.md` 2.1). The 26B-A4B accepts video
 - **Embedder parity:** the image embedder's output against HuggingFace's on the same patches. **Passes on CUDA** (*measured*
   2026-12-28, both cards): against HuggingFace's FP32 output, Mila's mean difference is 0.00362, 0.00496 and 0.00421 on a 20 x 14
   grid, a 280 x 1 strip and a single patch, where HuggingFace's own BF16 run is at 0.00359, 0.00489 and 0.00421. The patches are synthetic,
-  flat ones among them (`hf_gemma_image_reference.py`); the resize is not part of it.
+  flat ones among them (`hf_gemma_image_reference.py`); the resize is not part of it. **Passes on Metal** (*measured* 2026-12-31, M1 Pro), at 0.00362, 0.00496 and 0.00418.
 - **The tower's attention:** against exact attention in double, in both layouts, no further from it than 1.25 times what rounding to BF16 costs
   by itself. **Passes on CUDA** (both cards, 2026-12-28; `CudaVisionAttentionOp.Cuda.cpp`), from 1 patch to 2,520, and in Qwen 4's layout to 16,384.
 - **The mask:** a run's first row changes when its last row's input changes, a text row before the run
@@ -340,18 +354,22 @@ patches span two frames (`../Qwen4/Qwen4-MoE.md` 2.1). The 26B-A4B accepts video
   HuggingFace's FP32 reply. Along it, the logits' mean relative L2 from FP32, with the picture near the start (286 tokens) and
   after 900 tokens of a book, where a chunk of 1,024 would cut it:
 
-  | Prompt | Mila, RTX 5060 Ti | Mila, RTX 4070 | HuggingFace BF16 | HuggingFace FP32, causal over the picture |
-  |---|---|---|---|---|
-  | 286 tokens | 0.0242 | 0.0233 | 0.0252 | 0.427 |
-  | 1,186 tokens | 0.0193 | 0.0170 | 0.0187 | 0.355 |
+  | Prompt | Mila, RTX 5060 Ti | Mila, RTX 4070 | Mila, M1 Pro | HuggingFace BF16 | HuggingFace FP32, causal over the picture |
+  |---|---|---|---|---|---|
+  | 286 tokens | 0.0242 | 0.0233 | 0.0238 | 0.0252 | 0.427 |
+  | 1,186 tokens | 0.0193 | 0.0170 | 0.0080 | 0.0187 | 0.355 |
 
-  The worst single position is further out on the short prompt, 0.076 and 0.090 against HuggingFace BF16's 0.045. One picture and
+  The worst single position is further out on the short prompt on CUDA, 0.076 and 0.090 against HuggingFace BF16's 0.045, and 0.048 on Metal. **On Metal**
+  (*measured* 2026-12-31; `GemmaModel.Image.Metal.cpp`), with the decoder in FP16, the greedy reply is HuggingFace's FP32 reply too, and so is the reply to the 960 x 640 picture
+  of the preprocessing gate, from the pixels HuggingFace's processor made of it. Planned as an application plans it, with pictures the 12B has the context and chunk it has for text on all three devices,
+  262,144 and 1,024, and writes the same text before a picture and after. On the M1 Pro the image weights' 119 MiB does not fit beside the uncompressed cache at that context, so the plan takes the FP8 cache, which
+  decodes at 21.9 tokens a second against 22.0 (*measured* after a prompt of 512 tokens, not deeper). One picture and
   one question: it shows the path is right, not how well the model sees.
 - **Preprocessing:** Mila's resize against torchvision's on the same images. **Passes, every value equal** (`hf_gemma_image_resize_reference.py`,
   `Gemma.ImagePreparation.cpp`), where a small difference had been expected. **The whole path,** a 960 x 640 PNG file decoded, resized and asked about, gives HuggingFace's FP32 reply token
   for token on both cards (`hf_gemma4_12b_image_prompt_reference.py --whole`), and the same through `Mila::Agents`.
 - **Prefix reuse:** two prompts that differ only in their image never reuse each other's cache, nor do two
-  conversations set aside and restored. **Passes on CUDA** (`GemmaModel.Image.Cuda.cpp`): the same picture again
+  conversations set aside and restored. **Passes on CUDA and on Metal** (`GemmaImageChecks.h`, one check for both): the same picture again
   reuses all but the last token, another picture under the same tokens reuses nothing from its first token on, and a conversation
   restored brings its picture with its caches.
 - **The applications:** Mila Assistant, Chat and the inference server, over the binding, each answer about an
@@ -375,9 +393,10 @@ patches span two frames (`../Qwen4/Qwen4-MoE.md` 2.1). The 26B-A4B accepts video
 
 ## 7. Phasing
 
-1. **The mask**, across every prefill path, on synthetic runs; no weights involved. Built on CUDA; Metal's is left.
+1. **The mask**, across every prefill path, on synthetic runs; no weights involved. Built on CUDA and on Metal.
 2. **The 12B's image path:** converter and the package's image file, embedder, placement, the prompt with media, prefix reuse by
-   content. Parity, then token for token. Built on CUDA (`0.21.0-dev+237`), the package's file through the store and the handle included. Left: Metal, and
+   content. Parity, then token for token. Built on CUDA (`0.21.0-dev+237`), the package's file through the store and the handle included, and on Metal
+   (`0.21.0-dev+252`) from a prepared picture. Left: the picture decoders of macOS and Linux, without which a file is refused there by name, and
    the image file in the published package.
 3. **The applications:** images in a `Mila::Agents` message and Mila Assistant's attachments, built on Windows (`0.21.0-dev+237`); then Chat's `/image`, the
    binding and the inference server, once their decoder is contained (`../../../Agents/Messages.md` 4.4).

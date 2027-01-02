@@ -123,8 +123,18 @@ namespace Mila::Dnn
 
         ~GemmaModel() = default;
 
-        /// Whether a model of this family can be loaded to read images on this device, at this precision.
-        static constexpr bool kReadsImages = GemmaTransformer<TDeviceType, TPrecision>::kImagesRun;
+        /**
+         * @brief Whether a model of this family reads images on this device, at this precision, with such image weights.
+         *
+         * @param image_architecture What the image weights say they are: the 12B's embedder or the 26B-A4B's tower.
+         */
+        [[nodiscard]] static constexpr bool readsImageWeights( std::string_view image_architecture ) noexcept
+        {
+            using Network = GemmaTransformer<TDeviceType, TPrecision>;
+
+            return ( Network::kImageEmbedderRuns && image_architecture == GemmaImageEmbedderConfig::kArchitecture )
+                || ( Network::kVisionTowerRuns && image_architecture == GemmaVisionTowerConfig::kArchitecture );
+        }
 
         [[nodiscard]] bool readsImages() const noexcept override
         {
@@ -935,35 +945,41 @@ namespace Mila::Dnn
             if ( !image_weights )
                 return network;
 
-            if constexpr ( !decltype( network )::element_type::kImagesRun )
-            {
-                throw std::invalid_argument( std::format(
-                    "{}: images are not read on {} at {}; they are on CUDA at BF16", caller,
-                    deviceTypeToString( TDeviceType ), tensorDataTypeToString( TPrecision ) ) );
-            }
-            else
-            {
-                // The image weights say which of the two they are: the 12B's embedder, or the 26B-A4B's tower.
-                const WeightsReader image_reader( *image_weights );
-                const WeightsMetadata& image_metadata = image_reader.getWeightsMetadata();
+            using Network = ChassisTransformer<TWeightQuantization, TGlobalKvCachePolicy, kFeedForward>;
 
+            // The image weights say which of the two they are: the 12B's embedder, or the 26B-A4B's tower.
+            const WeightsReader image_reader( *image_weights );
+            const WeightsMetadata& image_metadata = image_reader.getWeightsMetadata();
+
+            if constexpr ( Network::kVisionTowerRuns )
+            {
                 if ( image_metadata.architecture == GemmaVisionTowerConfig::kArchitecture )
                 {
                     network->addVisionTower( GemmaVisionTowerConfig::fromMetadata( image_metadata ), placement );
 
                     return network;
                 }
-
-                if ( placement == ImageWeightsPlacement::Host )
-                {
-                    throw std::invalid_argument( std::format(
-                        "{}: an image embedder's weights are kept on the device, and the request keeps them in host memory", caller ) );
-                }
-
-                network->addImageEmbedder( GemmaImageEmbedderConfig::fromMetadata( image_metadata ) );
-
-                return network;
             }
+
+            if constexpr ( Network::kImageEmbedderRuns )
+            {
+                if ( image_metadata.architecture == GemmaImageEmbedderConfig::kArchitecture )
+                {
+                    if ( placement == ImageWeightsPlacement::Host )
+                    {
+                        throw std::invalid_argument( std::format(
+                            "{}: an image embedder's weights are kept on the device, and the request keeps them in host memory",
+                            caller ) );
+                    }
+
+                    network->addImageEmbedder( GemmaImageEmbedderConfig::fromMetadata( image_metadata ) );
+
+                    return network;
+                }
+            }
+
+            throw std::invalid_argument( std::format( "{}: this model reads no images with '{}' weights on {} at {}", caller,
+                image_metadata.architecture, deviceTypeToString( TDeviceType ), tensorDataTypeToString( TPrecision ) ) );
         }
 
         /// The package's network, with the request's draft model beside it.

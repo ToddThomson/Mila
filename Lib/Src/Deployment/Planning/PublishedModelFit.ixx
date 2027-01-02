@@ -12,6 +12,7 @@ import Deployment.Request;
 import Deployment.Plans;
 import Deployment.Refusal;
 import Deployment.OpenRefusal;
+import Distribution.ModelCapabilities;
 import Distribution.ModelHub;
 import Distribution.ModelStore;
 import Distribution.PublishedModel;
@@ -53,6 +54,16 @@ namespace Mila::Deployment
                 && plans->best().contextLength() >= kAgenticContextLength;
         }
     };
+
+    /**
+     * @brief What a published model can do with this build, as InstalledModel::capabilities() says it once installed.
+     *
+     * Reads the start of its image weights, where it carries any (PublishedModel::imageWeightsHeader).
+     *
+     * @throws std::runtime_error when its manifest is unread, or its image weights cannot be.
+     */
+    export [[nodiscard]] ModelCapabilities publishedCapabilities( const PublishedModel& model, const IModelHub& hub,
+        const ModelStore& store = ModelStore{} );
 
     /**
      * @brief Every model the owner publishes, each planned on this computer for the request, ranked: those that can be

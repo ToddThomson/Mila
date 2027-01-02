@@ -55,6 +55,24 @@ namespace Mila::Tests::Dnn::Components
 
             // The positions a selection has room for; zero when every query attends its whole band.
             dim_t selected_keys{ 0 };
+
+            // Runs of positions [first, end) that attend each other in both directions, each inside one chunk and no longer than the
+            // window. With any, every prefill carries key bounds; a run of one position is a causal row.
+            std::vector<std::pair<dim_t, dim_t>> spans{};
+
+            /// The last key a prefill's row attends: the end of its run, or itself.
+            [[nodiscard]] dim_t lastKey( dim_t position ) const
+            {
+                for ( const auto& [first, end] : spans )
+                {
+                    if ( position >= first && position < end )
+                    {
+                        return end - 1;
+                    }
+                }
+
+                return position;
+            }
         };
 
         /// A row of the cache as an FP8 cache stores it: E4M3 codes of x * (1 / scale), saturating, with scale max |x| / 448.
@@ -180,6 +198,18 @@ namespace Mila::Tests::Dnn::Components
                     fill( *selected, selection );
                 }
 
+                if ( !decode && !shape.spans.empty() )
+                {
+                    std::vector<dim_t> bounds( static_cast<std::size_t>( tokens ) );
+
+                    for ( dim_t t = 0; t < tokens; ++t )
+                    {
+                        bounds[static_cast<std::size_t>( t )] = shape.lastKey( first_position + t );
+                    }
+
+                    attention.getExecutionContext()->setPrefillKeyBounds( first_position, bounds );
+                }
+
                 if ( decode )
                 {
                     attention.getExecutionContext()->setDecodePosition( first_position );
@@ -191,13 +221,14 @@ namespace Mila::Tests::Dnn::Components
                 }
 
                 attention.synchronize();
+                attention.getExecutionContext()->clearPrefillKeyBounds();
 
                 last_output = readFloats<TPrecision>( *output );
 
-                return relativeError( last_output, reference( stored_q, tokens, first_position, selection ) );
+                return relativeError( last_output, reference( stored_q, tokens, first_position, decode, selection ) );
             }
 
-            [[nodiscard]] std::vector<double> reference( const std::vector<double>& q, dim_t tokens, dim_t first_position,
+            [[nodiscard]] std::vector<double> reference( const std::vector<double>& q, dim_t tokens, dim_t first_position, bool decode,
                 std::span<const std::int32_t> selection = {} ) const
             {
                 const dim_t group_size = shape.heads / shape.kv_heads;
@@ -210,13 +241,14 @@ namespace Mila::Tests::Dnn::Components
                     for ( dim_t t = 0; t < tokens; ++t )
                     {
                         const dim_t position = first_position + t;
+                        const dim_t last_key = decode ? position : shape.lastKey( position );
                         const dim_t first_key = shape.window > 0 ? std::max( dim_t{ 0 }, position - shape.window + 1 ) : 0;
 
                         std::vector<dim_t> attended;
 
                         if ( selection.empty() )
                         {
-                            attended.resize( static_cast<std::size_t>( position - first_key + 1 ) );
+                            attended.resize( static_cast<std::size_t>( last_key - first_key + 1 ) );
                             std::iota( attended.begin(), attended.end(), first_key );
                         } else {
                             const auto row = selection.subspan( static_cast<std::size_t>( ( b * tokens + t ) * shape.selected_keys ),
@@ -1121,7 +1153,7 @@ namespace Mila::Tests::Dnn::Components
 
             const auto stored_q = asStored<TPrecision>( std::span<const float>( q ) );
 
-            EXPECT_LE( relativeError( produced, one_call.reference( stored_q, tokens, position ) ), kAttentionBar<TPrecision> );
+            EXPECT_LE( relativeError( produced, one_call.reference( stored_q, tokens, position, true ) ), kAttentionBar<TPrecision> );
 
             const double after_one_at_a_time = one_at_a_time.errorOfStep( 1, position + tokens, true );
             const double after_one_call = one_call.errorOfStep( 1, position + tokens, true );
@@ -1290,7 +1322,7 @@ namespace Mila::Tests::Dnn::Components
 
             const auto stored_q = asStored<TPrecision>( std::span<const float>( q ) );
 
-            EXPECT_LE( relativeError( readFloats<TPrecision>( output ), stack.reference( stored_q, 1, position - 1 ) ), kAttentionBar<TPrecision> );
+            EXPECT_LE( relativeError( readFloats<TPrecision>( output ), stack.reference( stored_q, 1, position - 1, true ) ), kAttentionBar<TPrecision> );
 
             // It wrote nothing: the next decode of the layer that owns the cache still matches the reference.
             EXPECT_LE( stack.errorOfStep( 1, position, true ), kAttentionBar<TPrecision> );
@@ -1596,5 +1628,136 @@ namespace Mila::Tests::Dnn::Components
         EXPECT_THROW( with.attention.decode( q, kv, kv, 16, narrower ), std::invalid_argument );
         EXPECT_THROW( with.attention.prefill( q, kv, kv, 16, narrower ), std::invalid_argument );
         EXPECT_NO_THROW( with.attention.decode( q, kv, kv, 16, selected ) );
+    }
+
+    // -----------------------------------------------------------------------------------------------------------------
+    // Key bounds of each row's own (Gemma4Modality.md 5.4), at the head sizes Gemma 4's layers have, in both prefills.
+    // -----------------------------------------------------------------------------------------------------------------
+
+    namespace
+    {
+        // What CudaGqaOp.KeyBounds.Cuda.cpp holds CUDA's to: bounded attention as close to its exact reference as causal is to its own.
+        constexpr double kErrorRatioBound = 1.25;
+
+        template<TensorDataType TPrecision, typename TKvPolicy = NoKvCompression>
+        void expectBoundedAsExactAsCausal( const Geometry& geometry, dim_t chunks, bool fused )
+        {
+            Geometry causal_geometry = geometry;
+            causal_geometry.spans.clear();
+
+            Stack<TPrecision, TKvPolicy> bounded( geometry, fused );
+            Stack<TPrecision, TKvPolicy> causal( causal_geometry, fused );
+
+            double bounded_error = 0.0;
+            double causal_error = 0.0;
+
+            for ( dim_t c = 0; c < chunks; ++c )
+            {
+                const double error = bounded.errorOfStep( geometry.chunk, c * geometry.chunk, false );
+
+                EXPECT_LE( error, kAttentionBar<TPrecision> ) << "chunk " << c;
+
+                bounded_error += error;
+                causal_error += causal.errorOfStep( geometry.chunk, c * geometry.chunk, false );
+            }
+
+            EXPECT_LE( bounded_error, kErrorRatioBound * causal_error );
+
+            // The bounds were the prefill's alone.
+            EXPECT_LE( bounded.errorOfStep( 1, chunks * geometry.chunk, true ), kAttentionBar<TPrecision> );
+        }
+
+        /// Runs at a chunk's start, across its middle and up to its end, with one row between two of them.
+        const std::vector<std::pair<dim_t, dim_t>> kRuns{ { 3, 40 }, { 64, 90 }, { 91, 128 }, { 150, 192 }, { 200, 231 } };
+    }
+
+    template<typename TPrecisionConstant>
+    class GqaMetalKeyBounds : public ::testing::Test
+    {
+    };
+
+    TYPED_TEST_SUITE( GqaMetalKeyBounds, Precisions, PrecisionNames );
+
+    TYPED_TEST( GqaMetalKeyBounds, AGlobalLayer )
+    {
+        const Geometry geometry{ .heads = 4, .kv_heads = 1, .head_size = 512, .context = 320, .chunk = 64, .spans = kRuns };
+
+        expectBoundedAsExactAsCausal<TypeParam::value>( geometry, 4, true );
+        expectBoundedAsExactAsCausal<TypeParam::value>( geometry, 4, false );
+    }
+
+    TYPED_TEST( GqaMetalKeyBounds, ASlidingLayerOnTheRing )
+    {
+        // Rings of 105 and 135 rows, wrapped over the chunks: a row's later keys then sit before its earlier ones.
+        for ( const dim_t window : { dim_t{ 42 }, dim_t{ 72 } } )
+        {
+            const Geometry geometry{ .heads = 4, .kv_heads = 2, .head_size = 256, .context = 384, .chunk = 64, .window = window, .spans = kRuns };
+
+            expectBoundedAsExactAsCausal<TypeParam::value, SlidingWindowKvCache>( geometry, 5, true );
+            expectBoundedAsExactAsCausal<TypeParam::value, SlidingWindowKvCache>( geometry, 5, false );
+        }
+    }
+
+    TYPED_TEST( GqaMetalKeyBounds, ABlockOfScoreRowsThatEndsInsideARun )
+    {
+        expectBoundedAsExactAsCausal<TypeParam::value>(
+            Geometry{ .heads = 4, .kv_heads = 1, .head_size = 512, .context = 320, .chunk = 64, .score_rows = 16, .spans = kRuns }, 4, false );
+        expectBoundedAsExactAsCausal<TypeParam::value, SlidingWindowKvCache>(
+            Geometry{ .heads = 4, .kv_heads = 2, .head_size = 256, .context = 384, .chunk = 64, .window = 72, .score_rows = 16, .spans = kRuns },
+            5, false );
+    }
+
+    TYPED_TEST( GqaMetalKeyBounds, AnFp8CacheAndMoreThanOneBatch )
+    {
+        for ( const bool fused : { true, false } )
+        {
+            expectBoundedAsExactAsCausal<TypeParam::value, PerTokenKvFp8<>>(
+                Geometry{ .batches = 2, .heads = 4, .kv_heads = 1, .head_size = 512, .context = 320, .chunk = 64, .spans = kRuns }, 4, fused );
+        }
+    }
+
+    // Bounds that are each row's own position ask for causal attention, through the kernels that read bounds.
+    TYPED_TEST( GqaMetalKeyBounds, CausalBoundsGiveTheCausalPrefillsBits )
+    {
+        for ( const bool fused : { true, false } )
+        {
+            const Geometry causal{ .heads = 4, .kv_heads = 2, .head_size = 256, .context = 384, .chunk = 64, .window = 72 };
+            Geometry bounded = causal;
+            bounded.spans = { { 0, 1 } };
+
+            Stack<TypeParam::value, SlidingWindowKvCache> causal_stack( causal, fused );
+            Stack<TypeParam::value, SlidingWindowKvCache> bounded_stack( bounded, fused );
+
+            for ( dim_t chunk = 0; chunk < 5; ++chunk )
+            {
+                (void)causal_stack.errorOfStep( 64, chunk * 64, false );
+                (void)bounded_stack.errorOfStep( 64, chunk * 64, false );
+
+                EXPECT_EQ( causal_stack.last_output, bounded_stack.last_output ) << "chunk " << chunk << ( fused ? ", fused" : ", unfused" );
+            }
+        }
+    }
+
+    TYPED_TEST( GqaMetalKeyBounds, RefusesAHeadWithNoBoundedKernelAnotherChunksBoundsAndASelection )
+    {
+        constexpr TensorDataType kPrecision = TypeParam::value;
+        using TensorType = Tensor<kPrecision, MetalMemoryResource>;
+
+        Stack<kPrecision> small_head( Geometry{ .heads = 8, .kv_heads = 2, .head_size = 128, .context = 64, .spans = { { 0, 4 } } }, true );
+        EXPECT_THROW( (void)small_head.errorOfStep( 16, 0, false ), std::logic_error );
+
+        // Two keys a row, so that a chunk of four takes the selection's own path.
+        Stack<kPrecision> stack( Geometry{ .selected_keys = 2 } );
+        const TensorType q( Device::Metal( 0 ), shape_t{ 1, 4, 64 } );
+        const TensorType k( Device::Metal( 0 ), shape_t{ 1, 4, 32 } );
+        const TensorType v( Device::Metal( 0 ), shape_t{ 1, 4, 32 } );
+        Tensor<TensorDataType::INT32, MetalMemoryResource> selection( Device::Metal( 0 ), shape_t{ 1, 4, 2 } );
+        fill( selection, std::vector<std::int32_t>{ 0, -1, 0, 1, 0, 1, 0, 1 } );
+
+        stack.attention.getExecutionContext()->setPrefillKeyBounds( 0, std::vector<dim_t>{ 3, 3, 3, 3 } );
+        EXPECT_THROW( (void)stack.attention.prefill( q, k, v, 4 ), std::logic_error );
+        EXPECT_THROW( (void)stack.attention.prefill( q, k, v, 0, selection ), std::logic_error );
+        EXPECT_NO_THROW( (void)stack.attention.prefill( q, k, v, 0 ) );
+        stack.attention.synchronize();
     }
 }

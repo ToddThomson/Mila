@@ -42,6 +42,9 @@ namespace Mila::Dnn::Compute::Metal::Qsa
     public:
         using ConfigType = QsaIndexerConfig;
 
+        /// Whether it turns a row by the position the context holds for it (IExecutionContext::setRotaryPositions).
+        static constexpr bool kReadsRotaryPositions = false;
+
         MetalQsaIndexerOp( IExecutionContext* context, const QsaIndexerConfig& config )
             : context_( validateExecutionContext_<DeviceType::Metal>( context, "MetalQsaIndexerOp" ) ), config_( config )
         {

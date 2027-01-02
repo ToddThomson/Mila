@@ -34,6 +34,9 @@ namespace Mila::Dnn::Compute::Metal::Rope
     {
     public:
 
+        /// Whether it turns a row by the position the context holds for it (IExecutionContext::setRotaryPositions).
+        static constexpr bool kReadsRotaryPositions = false;
+
         MetalRopeOp( IExecutionContext* context, const RopeConfig& config )
             : context_( validateExecutionContext_<DeviceType::Metal>( context, "MetalRopeOp" ) ),
               config_( config ),

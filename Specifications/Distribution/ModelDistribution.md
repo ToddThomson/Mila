@@ -202,7 +202,8 @@ only one that is prose.
   written only for a measured model, so a model can have `tools` and not be `agentic` -- Llama 3.2 3B is one.
 - **Modalities** are always the ones Mila supports: the exporter writes a modality only when this Mila runs it, and
   a reader reports only those its own build runs, so a manifest from a newer Mila never claims a path an older one
-  lacks. Whether a build runs one is asked of the model's architecture and the device (`isSupportedModality`). `text` is every model's. Image, video and audio are each a modality.
+  lacks. Whether a build reads images is asked of the package's image weights: their own architecture, on the model's and the device (`readsImageWeights`), so a
+  package without the file never claims them. `text` is every model's. Image, video and audio are each a modality.
 - **MTP** is a capability only where the package carries a `drafter` file and this Mila supports drafting for that
   model. It is not a separate flag, so the file and the claim cannot disagree.
 - **The weights of an input besides text are a file of their own**, with their own role, as the drafter is (*decided*

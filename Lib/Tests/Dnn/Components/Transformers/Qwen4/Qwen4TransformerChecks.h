@@ -379,7 +379,7 @@ namespace Mila::Tests::Dnn::Components::Transformers::Qwen4
             worst_absolute_ = std::max( worst_absolute_, error.worst_absolute );
             worst_relative_l2_ = std::max( worst_relative_l2_, error.relative_l2 );
 
-            if constexpr ( P == TensorDataType::FP32 )
+            if ( least_exact_ == TensorDataType::FP32 )
             {
                 EXPECT_LE( error.worst_absolute, kFp32Absolute ) << path << " position " << position;
             }
@@ -611,6 +611,9 @@ namespace Mila::Tests::Dnn::Components::Transformers::Qwen4
         std::unique_ptr<IExecutionContext> context_;
         std::vector<std::int32_t> tokens_;
         std::vector<float> reference_logits_;
+        // What the logits are held to: the network's precision, or that of a part of it which computes in less.
+        TensorDataType least_exact_{ P };
+
         double worst_absolute_{ 0.0 };
         double worst_relative_l2_{ 0.0 };
     };

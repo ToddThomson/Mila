@@ -18,6 +18,7 @@ import Dnn.ITensor;
 import Dnn.TensorTypes;
 import Dnn.TensorDataType;
 import Dnn.TensorDataTypeTraits;
+import Dnn.TensorOps;
 import Dnn.TensorPartitioning;
 import Compute.Device;
 import Compute.DeviceAllocation;
@@ -36,11 +37,6 @@ import Serialization.Metadata;
 import Serialization.Mode;
 import Serialization.Tensor;
 import Serialization.SafeTensors;
-
-// DEBUG:
-import Dnn.TensorOps;
-import Dnn.TensorHelpers;
-import Logging.Logger;
 
 namespace Mila::Dnn
 {
@@ -328,8 +324,7 @@ namespace Mila::Dnn
             }
             else
             {
-                // Throw by default for unknown parameter names
-                this->loadParameter( name, blob );
+                ComponentBase::loadParameter( name, blob );
             }
         }
 
@@ -644,26 +639,6 @@ namespace Mila::Dnn
                     throw std::invalid_argument( std::format(
                         "LayerNorm: axis {} out of range for input rank {}",
                         config_.getAxis().value(), rank ) );
-                }
-            }
-        }
-
-        void validateInputShape( const shape_t& input_shape ) const
-        {
-            const auto& norm_shape = config_.getNormalizedShape();
-
-            if ( input_shape.size() < norm_shape.size() )
-            {
-                throw std::invalid_argument( "Input rank must be >= normalized_shape rank" );
-            }
-
-            std::size_t offset = input_shape.size() - norm_shape.size();
-
-            for ( std::size_t i = 0; i < norm_shape.size(); ++i )
-            {
-                if ( input_shape[ offset + i ] != norm_shape[ i ] )
-                {
-                    throw std::invalid_argument( "Input trailing dimensions don't match normalized_shape" );
                 }
             }
         }

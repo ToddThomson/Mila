@@ -165,11 +165,11 @@ namespace Mila::ChatApp
     }
 
     /**
-     * @brief What a model can do, as one line: its capabilities, MTP, then any modality besides text this build runs.
+     * @brief What a model can do with this build, as one line: its capabilities, MTP, then any modality besides text.
      *
      * "base model" when it declares nothing, which is what a model published before capabilities existed reads as.
      */
-    std::string describeCapabilities( std::string_view architecture, const ModelCapabilities& capabilities, bool drafts )
+    std::string describeCapabilities( const ModelCapabilities& capabilities, bool drafts )
     {
         const std::pair<bool, std::string_view> declared[] = {
             { capabilities.instruct, "instruct" },
@@ -196,10 +196,7 @@ namespace Mila::ChatApp
 
         for ( const auto& modality : capabilities.modalities )
         {
-            if ( isSupportedModality( architecture, modality ) )
-            {
-                append( modality );
-            }
+            append( modality );
         }
 
         return line.empty() ? std::string( "base model" ) : line;
@@ -888,7 +885,7 @@ namespace Mila::ChatApp
             lines.push_back( field( "Variant:",
                 record.variant.empty() ? "-" : record.variant ) );
             lines.push_back( field( "Capabilities:",
-                describeCapabilities( model->architecture(), model->capabilities(), model->drafter().has_value() ) ) );
+                describeCapabilities( model->capabilities(), model->drafter().has_value() ) ) );
             lines.push_back( field( "Installed:", model->isComplete()
                 ? formatBytes( bytes ) : "yes, but its files are missing" ) );
             lines.push_back( field( "Origin:", record.origin() ) );
@@ -910,6 +907,7 @@ namespace Mila::ChatApp
         const auto hub = Mila::Distribution::makeDefaultModelHub();
 
         Mila::Distribution::ModelManifest manifest;
+        ModelCapabilities capabilities;
 
         try
         {
@@ -918,6 +916,9 @@ namespace Mila::ChatApp
 
             manifest = Mila::Distribution::parseModelManifest(
                 hub->fetchManifest( coordinate ), name );
+
+            capabilities = Mila::Deployment::publishedCapabilities(
+                Mila::Distribution::PublishedModel( coordinate, manifest ), *hub );
         }
         catch ( const std::exception& )
         {
@@ -961,9 +962,8 @@ namespace Mila::ChatApp
             manifest.architecture.empty() ? "-" : manifest.architecture ) );
         lines.push_back( field( "Variant:",
             manifest.variant.empty() ? "-" : manifest.variant ) );
-        // MTP needs the installed drafter and this build's support for it, so a published model reports only what
-        // its manifest declares.
-        lines.push_back( field( "Capabilities:", describeCapabilities( manifest.architecture, manifest.capabilities, false ) ) );
+        // MTP needs the installed drafter and this build's support for it, so a published model does not report it.
+        lines.push_back( field( "Capabilities:", describeCapabilities( capabilities, false ) ) );
         lines.push_back( field( "Installed:", "no" ) );
         lines.push_back( field( "Download:", formatBytes( bytes ) ) );
 

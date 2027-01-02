@@ -136,10 +136,21 @@ namespace Mila::Dnn
         using DraftHeadType = Qwen4DraftHead<TDeviceType, TPrecision, TExpertQuantization, TTableResidency, TKvCachePolicy,
             TDenseQuantization>;
 
-        using VisionTowerType = Qwen4VisionTower<TDeviceType, TPrecision>;
+        /// The vision tower computes in BF16 on every device, whatever the decoder does: its weights are BF16.
+        static constexpr TensorDataType kImagePrecision = TensorDataType::BF16;
 
-        /// Where an image can be read: where the vision tower's operations and the table of rotary positions are, CUDA in BF16.
-        static constexpr bool kImagesRun = TDeviceType == DeviceType::Cuda && TPrecision == TensorDataType::BF16;
+        using VisionTowerType = Qwen4VisionTower<TDeviceType, kImagePrecision>;
+
+        /// Whether an image's tokens turn by their row and column wherever a position is read: the rotary embedding and the
+        /// key selection.
+        static constexpr bool kImageRowsTurn =
+            OperationTraits<OperationType::RopeOp, TDeviceType, TPrecision>::type::kReadsRotaryPositions
+            && OperationTraits<OperationType::QsaIndexerOp, TDeviceType, TPrecision>::type::kReadsRotaryPositions;
+
+        /// Where an image can be read: where the device has the vision tower's attention and layer normalization as well.
+        static constexpr bool kImagesRun = kImageRowsTurn
+            && OperationSupported<OperationType::VisionAttentionOp, TDeviceType, kImagePrecision, void>
+            && OperationSupported<OperationType::LayerNormOp, TDeviceType, kImagePrecision, void>;
 
         /// Whether the vision tower's weights can wait in host memory: where images are read and memory is apart from the host's.
         static constexpr bool kImageWeightsWaitInHost =
@@ -799,8 +810,7 @@ namespace Mila::Dnn
         // ====================================================================
 
         /**
-         * @brief Build the checkpoint's vision tower beside the layers: a child of this network, priced and built with it,
-         *        before build().
+         * @brief Build the checkpoint's vision tower beside the layers, priced and built with this network, before build().
          *
          * @param tower_config The tower's geometry, Qwen4VisionTowerConfig::fromMetadata() of its weights, and the most soft
          *                     tokens an image is given.
@@ -830,9 +840,8 @@ namespace Mila::Dnn
                     tower_config.getRowPairs(), tower_config.getColumnPairs(), config_.getRotaryDim() / 2 ) );
             }
 
-            vision_tower_ = std::make_shared<VisionTowerType>( this->getName() + ".vision_tower", tower_config, nullptr, placement );
-
-            this->addComponent( vision_tower_ );
+            vision_tower_ = std::make_shared<VisionTowerType>(
+                this->getName() + ".vision_tower", tower_config, exec_context_.get(), placement );
         }
 
         /// Whether a vision tower was added, and so whether a prompt may hold images.
@@ -1050,12 +1059,32 @@ namespace Mila::Dnn
         // Accessors / Diagnostics
         // ====================================================================
 
+        /// The components' parameters and the vision tower's, which is not one of them.
+        dim_t parameterCount() const override
+        {
+            dim_t count = NetworkBase::parameterCount();
+
+            if constexpr ( kImagesRun )
+            {
+                if ( vision_tower_ )
+                    count += vision_tower_->parameterCount();
+            }
+
+            return count;
+        }
+
         MemoryStats getMemoryStats() const override
         {
             MemoryStats stats;
 
             for ( const auto& child : this->getComponents() )
                 stats += child->getMemoryStats();
+
+            if constexpr ( kImagesRun )
+            {
+                if ( vision_tower_ )
+                    stats += vision_tower_->getMemoryStats();
+            }
 
             if ( streams_ )
                 stats.device_state_bytes += occupiedTensorBytes( *streams_ );
@@ -1552,10 +1581,12 @@ namespace Mila::Dnn
         // When addDraftHead() added one; owned by the component tree as well.
         std::shared_ptr<DraftHeadType> draft_head_{ nullptr };
 
-        // When addVisionTower() added one, and the last image it read with its soft tokens: the next chunk's too, when a chunk
-        // ended inside it. They are in host memory, since the blocks compute where the tower left them, and FP32 there, which
-        // holds every BF16 value exactly: a BF16 tensor is only ever in memory a device reads.
+        // When addVisionTower() added one. Held here and not among the components, whose precision is the decoder's.
         std::shared_ptr<VisionTowerType> vision_tower_{ nullptr };
+
+        // The last image the tower read with its soft tokens: the next chunk's too, when a chunk ended inside it. They are in
+        // host memory, since the blocks compute where the tower left them, and FP32 there, which holds every BF16 value
+        // exactly: a BF16 tensor is only ever in memory a device reads.
         std::optional<PreparedImage> embedded_image_;
         std::optional<Tensor<TensorDataType::FP32, CpuMemoryResource>> soft_tokens_;
 
@@ -1603,7 +1634,7 @@ namespace Mila::Dnn
                     {
                         embedded_image_.reset();
 
-                        const TensorType& read = vision_tower_->embed( placed.image );
+                        const auto& read = vision_tower_->embed( placed.image );
                         soft_tokens_.emplace( Device::Cpu(), read.shape() );
                         copy( read, *soft_tokens_, this->getExecutionContext() );
                         embedded_image_ = placed.image;

@@ -116,8 +116,12 @@ namespace Mila::Dnn
 
         ~Qwen4Model() = default;
 
-        /// Whether a model of this family can be loaded to read images on this device, at this precision.
-        static constexpr bool kReadsImages = Qwen4Transformer<TDeviceType, TPrecision>::kImagesRun;
+        /// Whether a model of this family reads images on this device, at this precision, with image weights of this architecture.
+        [[nodiscard]] static constexpr bool readsImageWeights( std::string_view image_architecture ) noexcept
+        {
+            return Qwen4Transformer<TDeviceType, TPrecision>::kImagesRun
+                && image_architecture == Qwen4VisionTowerConfig::kArchitecture;
+        }
 
         [[nodiscard]] bool readsImages() const noexcept override
         {
@@ -1101,18 +1105,22 @@ namespace Mila::Dnn
             if ( !image_weights )
                 return network;
 
-            if constexpr ( !TNetwork::kImagesRun )
-            {
-                throw std::invalid_argument( std::format( "{}: images are not read on {} at {}; they are on CUDA at BF16", caller,
-                    deviceTypeToString( TDeviceType ), tensorDataTypeToString( TPrecision ) ) );
-            }
-            else
-            {
-                network->addVisionTower( Qwen4VisionTowerConfig::fromMetadata( WeightsReader( *image_weights ).getWeightsMetadata() )
-                    .withMaxTokens( largest_image_tokens ), placement );
+            const WeightsReader image_reader( *image_weights );
+            const WeightsMetadata& image_metadata = image_reader.getWeightsMetadata();
 
-                return network;
+            if constexpr ( TNetwork::kImagesRun )
+            {
+                if ( image_metadata.architecture == Qwen4VisionTowerConfig::kArchitecture )
+                {
+                    network->addVisionTower(
+                        Qwen4VisionTowerConfig::fromMetadata( image_metadata ).withMaxTokens( largest_image_tokens ), placement );
+
+                    return network;
+                }
             }
+
+            throw std::invalid_argument( std::format( "{}: this model reads no images with '{}' weights on {} at {}", caller,
+                image_metadata.architecture, deviceTypeToString( TDeviceType ), tensorDataTypeToString( TPrecision ) ) );
         }
 
         /// The package's network, with the request's draft head beside it.

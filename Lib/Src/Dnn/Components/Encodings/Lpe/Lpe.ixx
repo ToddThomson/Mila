@@ -350,8 +350,7 @@ namespace Mila::Dnn
             }
             else
             {
-                // Throw by default for unknown parameter names
-                this->loadParameter( name, blob ); 
+                ComponentBase::loadParameter( name, blob );
             }
         }
 

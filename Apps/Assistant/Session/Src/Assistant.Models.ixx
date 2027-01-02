@@ -201,12 +201,10 @@ namespace Mila::Assistant
 
             nlohmann::json modalities = nlohmann::json::array();
 
-            if ( manifest )
+            // The plan has the image weights only where this computer reads pictures with them.
+            if ( fit.plans && fit.plans->best().imageWeights() )
             {
-                for ( const std::string& modality : manifest->capabilities.modalities )
-                {
-                    modalities.push_back( modality );
-                }
+                modalities.push_back( Mila::Deployment::kImageModality );
             }
 
             nlohmann::json entry = {

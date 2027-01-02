@@ -1,7 +1,7 @@
 /**
  * @file PublishedModelFit.cpp
- * @brief The body of planPublishedModels: each published model planned through ModelHandle, then ranked. The interface
- *        is PublishedModelFit.ixx.
+ * @brief The bodies of publishedCapabilities and planPublishedModels: each published model planned through ModelHandle,
+ *        then ranked. The interface is PublishedModelFit.ixx.
  */
 
 module Deployment.PublishedModelFit;
@@ -10,9 +10,11 @@ import std;
 import Deployment.Request;
 import Deployment.Plans;
 import Deployment.Refusal;
+import Deployment.InstalledModel;
 import Deployment.ModelHandle;
 import Deployment.OpenRefusal;
 import Deployment.OpenRefusedError;
+import Distribution.ModelCapabilities;
 import Distribution.ModelHub;
 import Distribution.ModelStore;
 import Distribution.PublishedModel;
@@ -72,6 +74,15 @@ namespace Mila::Deployment
 
             return fit;
         }
+    }
+
+    ModelCapabilities publishedCapabilities( const PublishedModel& model, const IModelHub& hub, const ModelStore& store )
+    {
+        if ( !model.manifest() )
+            throw std::runtime_error( std::format( "'{}': its manifest could not be read", model.name() ) );
+
+        return supportedCapabilities(
+            model.manifest()->capabilities, model.manifest()->architecture, model.imageWeightsHeader( hub, store ) );
     }
 
     std::vector<PublishedModelFit> planPublishedModels( const IModelHub& hub, const std::string& owner,

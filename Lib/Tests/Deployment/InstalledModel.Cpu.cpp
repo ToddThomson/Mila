@@ -4,7 +4,7 @@
  *        answer comes from.
  *
  * Specifications/Deployment/Deployment.md 8.1 and ModelDistribution.md, Capabilities and modalities. Runs offline against a
- * scratch store; nothing here reads weights.
+ * scratch store; the only weights read are the start of a file that says which image weights it is.
  */
 
 #include <gtest/gtest.h>
@@ -53,7 +53,8 @@ namespace Mila::Tests::Deployment
             ModelStore store() const { return ModelStore( root_ ); }
 
             /// Record a model whose files are all present, each a few bytes under its own digest.
-            void install( ModelRecord record, bool with_drafter = false ) const
+            /// @param images What its image weights say they are, in a file of nothing else; empty for a model that has none.
+            void install( ModelRecord record, bool with_drafter = false, std::string_view images = {} ) const
             {
                 ModelStore target = store();
 
@@ -82,10 +83,42 @@ namespace Mila::Tests::Deployment
                     record.files.push_back( entry );
                 }
 
+                if ( !images.empty() )
+                    record.files.push_back( installImageWeights( target, record.name, images ) );
+
                 target.writeRecord( record );
             }
 
         private:
+
+            /// One small tensor under the metadata a converter writes, as a blob of the store.
+            ModelFile installImageWeights( const ModelStore& target, const std::string& name, std::string_view architecture ) const
+            {
+                using namespace Mila::Dnn::Serialization;
+
+                const std::filesystem::path written = root_ / ( name + ".image" );
+
+                {
+                    SafeTensorsWriter writer( written );
+                    const float value = 0.0f;
+
+                    writer.declareTensor( "tensor", TensorDataType::FP32, shape_t{ 1 } );
+                    writer.setMetadata( kMilaConfigMetadataKey, std::format( R"({{"architecture":"{}"}})", architecture ) );
+                    writer.beginData();
+                    writer.writeTensorData( "tensor", &value, sizeof( value ) );
+                    writer.close();
+                }
+
+                ModelFile entry;
+                entry.role = std::string( kImageRole );
+                entry.path = "image.safetensors";
+                entry.sha256 = sha256OfFile( written );
+                entry.bytes = std::filesystem::file_size( written );
+
+                std::filesystem::rename( written, target.blobPath( entry.sha256 ) );
+
+                return entry;
+            }
 
             std::filesystem::path root_;
         };
@@ -260,53 +293,64 @@ namespace Mila::Tests::Deployment
         EXPECT_FALSE( InstalledModel::find( "qwen4-without", scratch.store() )->speculativeDecode().has_value() );
     }
 
-    TEST( InstalledModel, ReportsOnlyTheModalitiesThisBuildRuns )
+    TEST( InstalledModel, ReportsPicturesByTheImageWeightsItCarries )
     {
         ScratchStore scratch;
 
-        ModelRecord record = recordOf( "gemma-4-12b-it-q4_0", "gemma", "q4_0" );
-        record.capabilities.thinking = true;
-        record.capabilities.modalities = { "image", "audio", "smell" };
-        scratch.install( record );
+        const auto modalitiesOf = [&]( std::string name, std::string architecture, std::string_view images )
+            {
+                ModelRecord record = recordOf( name, std::move( architecture ), "q4_0" );
+                record.capabilities.thinking = true;
+                record.capabilities.modalities = { "image", "audio", "smell" };
+                scratch.install( record, false, images );
 
-        const ModelCapabilities capabilities =
-            InstalledModel::find( "gemma-4-12b-it-q4_0", scratch.store() )->capabilities();
+                const ModelCapabilities capabilities = InstalledModel::find( name, scratch.store() )->capabilities();
 
-        EXPECT_TRUE( capabilities.thinking );
+                EXPECT_TRUE( capabilities.thinking );
 
-        const std::vector<std::string> images_alone{ "image" };
-        const std::vector<std::string> none;
+                return capabilities.modalities;
+            };
 
-        EXPECT_EQ( capabilities.modalities, isSupportedModality( "gemma", "image" ) ? images_alone : none );
+        const auto expected = []( bool reads ) { return reads ? std::vector<std::string>{ "image" } : std::vector<std::string>{}; };
 
-        // A family whose model reads no pictures reports none, whatever its manifest names.
-        record = recordOf( "llama-that-claims-pictures", "llama", "fp4" );
-        record.capabilities.modalities = { "image" };
-        scratch.install( record );
-        EXPECT_TRUE( InstalledModel::find( "llama-that-claims-pictures", scratch.store() )->capabilities().modalities.empty() );
+        EXPECT_EQ( modalitiesOf( "with-embedder", "gemma", "gemma_image" ), expected( readsImageWeights( "gemma", "gemma_image" ) ) );
+        EXPECT_EQ( modalitiesOf( "with-tower", "gemma", "gemma_vision_tower" ),
+            expected( readsImageWeights( "gemma", "gemma_vision_tower" ) ) );
+
+        // Whatever the manifest claims: no image weights, another family's, and a family that reads no pictures.
+        EXPECT_TRUE( modalitiesOf( "without", "gemma", {} ).empty() );
+        EXPECT_TRUE( modalitiesOf( "with-another-familys", "gemma", "qwen4_vision_tower" ).empty() );
+        EXPECT_TRUE( modalitiesOf( "llama-that-claims-pictures", "llama", "gemma_image" ).empty() );
     }
 
-    TEST( InstalledModel, AModalityIsSupportedByAModelOnADevice )
+    TEST( InstalledModel, PicturesAreReadByAModelsImageWeightsOnADevice )
     {
         using Mila::Dnn::Compute::DeviceType;
 
-        for ( const std::string_view architecture : { "gemma", "qwen4" } )
+        for ( const auto& [ architecture, images ] : { std::pair{ "gemma", "gemma_image" }, std::pair{ "gemma", "gemma_vision_tower" },
+                  std::pair{ "qwen4", "qwen4_vision_tower" } } )
         {
-            EXPECT_EQ( isSupportedModality( architecture, "image" ), isSupportedModality( architecture, "image", DeviceType::Cuda ) )
-                << "pictures are read on CUDA alone today";
-            EXPECT_FALSE( isSupportedModality( architecture, "image", DeviceType::Cpu ) );
-            EXPECT_FALSE( isSupportedModality( architecture, "audio" ) );
-            EXPECT_FALSE( isSupportedModality( architecture, "video" ) );
-        }
+            EXPECT_FALSE( readsImageWeights( architecture, images, DeviceType::Cpu ) );
+            EXPECT_EQ( readsImageWeights( architecture, images ), readsImageWeights( architecture, images, DeviceType::Cuda )
+                || readsImageWeights( architecture, images, DeviceType::Metal ) );
 
 #ifdef MILA_HAS_CUDA
-        EXPECT_TRUE( isSupportedModality( "gemma", "image", DeviceType::Cuda ) );
-        EXPECT_TRUE( isSupportedModality( "qwen4", "image", DeviceType::Cuda ) );
+            EXPECT_TRUE( readsImageWeights( architecture, images, DeviceType::Cuda ) ) << images;
+#endif
+        }
+
+#ifdef MILA_HAS_METAL
+        // Metal has the embedder's operations, and not yet a vision tower's.
+        EXPECT_TRUE( readsImageWeights( "gemma", "gemma_image", DeviceType::Metal ) );
+        EXPECT_FALSE( readsImageWeights( "gemma", "gemma_vision_tower", DeviceType::Metal ) );
+        EXPECT_FALSE( readsImageWeights( "qwen4", "qwen4_vision_tower", DeviceType::Metal ) );
 #endif
 
-        EXPECT_FALSE( isSupportedModality( "llama", "image" ) );
-        EXPECT_FALSE( isSupportedModality( "qwen", "image" ) );
-        EXPECT_FALSE( isSupportedModality( "unheard-of", "image" ) );
+        EXPECT_FALSE( readsImageWeights( "gemma", "qwen4_vision_tower" ) );
+        EXPECT_FALSE( readsImageWeights( "qwen4", "gemma_vision_tower" ) );
+        EXPECT_FALSE( readsImageWeights( "gemma", "" ) );
+        EXPECT_FALSE( readsImageWeights( "llama", "gemma_image" ) );
+        EXPECT_FALSE( readsImageWeights( "unheard-of", "gemma_image" ) );
     }
 
     TEST( InstalledModel, RefusesToPlanAFamilyThisBuildCannotDeploy )

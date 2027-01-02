@@ -18,6 +18,7 @@ export module Compute.CudaExecutionContext;
 
 import std;
 import Compute.IExecutionContext;
+import Compute.PrefillKeyBounds;
 import Compute.RotaryPosition;
 import Compute.IDecodeRecording;
 import Compute.CudaDecodeGraph;
@@ -395,62 +396,27 @@ namespace Mila::Dnn::Compute
             return position_ints_;
         }
 
-        /**
-         * @brief Enqueue the key bounds of the next prefill chunk on this context's stream.
-         *
-         * Each bound lies between its own row and the chunk's last row and none falls below the one before it,
-         * which is what lets a flash kernel take a block's key range from its last row.
-         *
-         * @throws std::invalid_argument For a bound outside that range, or a chunk of more than kMaxKeyBoundRows rows.
-         */
+        /// Enqueue the key bounds of the next prefill chunk on this context's stream. @throws As PrefillKeyBounds does.
         void setPrefillKeyBounds( dim_t position_offset, std::span<const dim_t> bounds ) override
         {
+            clearPrefillKeyBounds();
+
             if ( bounds.empty() )
-            {
-                clearPrefillKeyBounds();
-
                 return;
-            }
 
-            const dim_t rows = static_cast<dim_t>( bounds.size() );
-            const dim_t last_row = position_offset + rows - 1;
+            const PrefillKeyBounds checked( position_offset, bounds );
+            const std::span<const int> last_keys = checked.lastKeys();
 
-            if ( rows > kMaxKeyBoundRows )
-            {
-                throw std::invalid_argument( std::format(
-                    "CudaExecutionContext: a prefill chunk with key bounds has at most {} rows, and this one has {}",
-                    kMaxKeyBoundRows, rows ) );
-            }
+            // From pageable memory the call returns once the bounds are staged, so the host copy is free to change.
+            cudaCheckStatus( cudaMemcpyAsync( position_ints_ + 1, last_keys.data(), last_keys.size_bytes(),
+                cudaMemcpyHostToDevice, stream_ ) );
 
-            host_key_bounds_.resize( bounds.size() );
-
-            for ( dim_t i = 0; i < rows; ++i )
-            {
-                const dim_t row = position_offset + i;
-                const dim_t bound = bounds[ static_cast<std::size_t>( i ) ];
-
-                if ( bound < row || bound > last_row || ( i > 0 && bound < bounds[ static_cast<std::size_t>( i - 1 ) ] ) )
-                {
-                    throw std::invalid_argument( std::format(
-                        "CudaExecutionContext: prefill key bound {} for row {} must lie in [{}, {}] and not fall below "
-                        "the bound of the row before it", bound, row, row, last_row ) );
-                }
-
-                host_key_bounds_[ static_cast<std::size_t>( i ) ] = narrowToKernelIndex( bound );
-            }
-
-            // From pageable memory the call returns once the bounds are staged, so the host vector is free to change.
-            cudaCheckStatus( cudaMemcpyAsync( position_ints_ + 1, host_key_bounds_.data(),
-                host_key_bounds_.size() * sizeof( int ), cudaMemcpyHostToDevice, stream_ ) );
-
-            key_bounds_offset_ = position_offset;
-            key_bounds_rows_ = rows;
-            key_bounds_set_ = true;
+            key_bounds_ = checked;
         }
 
         void clearPrefillKeyBounds() noexcept override
         {
-            key_bounds_set_ = false;
+            key_bounds_.reset();
         }
 
         /**
@@ -461,18 +427,10 @@ namespace Mila::Dnn::Compute
          */
         [[nodiscard]] const int* getPrefillKeyBounds( dim_t position_offset, dim_t chunk_length ) const
         {
-            if ( !key_bounds_set_ )
-            {
+            if ( !key_bounds_ )
                 return nullptr;
-            }
 
-            if ( position_offset != key_bounds_offset_ || chunk_length != key_bounds_rows_ )
-            {
-                throw std::logic_error( std::format(
-                    "CudaExecutionContext: prefill key bounds were set for rows [{}, {}) and a prefill of rows [{}, {}) "
-                    "asked for them", key_bounds_offset_, key_bounds_offset_ + key_bounds_rows_, position_offset,
-                    position_offset + chunk_length ) );
-            }
+            key_bounds_->requireChunk( position_offset, chunk_length );
 
             return position_ints_ + 1;
         }
@@ -641,16 +599,12 @@ namespace Mila::Dnn::Compute
 
         // One allocation: the decode position, then the next prefill chunk's key bounds. It is made once at a fixed size, so its
         // price is known before the build: twice the longest chunk a family runs (4096 rows, Qwen 4), in 32 KiB.
-        static constexpr dim_t kMaxKeyBoundRows = 8192;
-        static constexpr std::size_t kPositionInts = 1 + static_cast<std::size_t>( kMaxKeyBoundRows );
+        static constexpr std::size_t kPositionInts = 1 + static_cast<std::size_t>( PrefillKeyBounds::kMostRows );
         int* position_ints_{ nullptr };
         bool decode_position_set_{ false };
 
-        // The next prefill chunk's key bounds: rows [key_bounds_offset_, + key_bounds_rows_) when set.
-        std::vector<int> host_key_bounds_;
-        dim_t key_bounds_offset_{ 0 };
-        dim_t key_bounds_rows_{ 0 };
-        bool key_bounds_set_{ false };
+        // The next prefill chunk's key bounds, when set.
+        std::optional<PrefillKeyBounds> key_bounds_;
 
         // Null until a network that reads images reserves it: the header, then three ints a row.
         int* rotary_positions_{ nullptr };
@@ -807,7 +761,7 @@ namespace Mila::Dnn::Compute
                 cudaFree( position_ints_ );
                 position_ints_ = nullptr;
                 decode_position_set_ = false;
-                key_bounds_set_ = false;
+                key_bounds_.reset();
             }
 
             if ( rotary_positions_ )

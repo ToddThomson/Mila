@@ -153,3 +153,22 @@ as an application asks, both came out the same: the same context, the same chunk
 
 Linux and the Mac then built it. Clang refused one line of the new workspace that MSVC had let through, and three more in code committed since the last time Linux was built, which is the reason to build there more often than we had.
 The tower gave the same bits on Linux, and the whole model the same sentence. On the Mac, where the tower cannot run yet, the 12B still writes what it did.
+
+## 2026-12-31: a Mac reads the picture
+
+The design had one line for this: Metal gains a layer normalization in FP16, like everything else there. Before writing it we multiplied it out on paper, with the published weights and the harbour picture. The embedder's first
+product reaches 179,120. FP16 stops at 65,504. The Mac would have looked at the lighthouse and seen not a number.
+
+So the part that looks at pictures works in BF16, the format its weights came in, on every machine, and hands its answer to a decoder that works in FP16. The answer is small, nothing in it above 66, and crosses over safely.
+
+What took longer was what stood in the way. The question "does this model read pictures" was being answered by the family's name, which had been true for as long as one machine ran both of Gemma's ways of seeing. On a Mac only
+one of them would run, and the 26B would have asked for a tower the Mac does not have and been refused, text and all. An application had already been written around that answer once. Now the file that holds a picture's weights is
+asked, since it knows what it is, and the device is asked which operations it has. Nobody writes down "CUDA" any more. On the way we found five components that, given a weight they did not know, asked themselves about it for ever.
+
+One test had been passing for days in a thousandth of a second. It checked pictures at full precision, where pictures did not run, so it checked nothing and said yes. When they began to run there it failed at once, held to a
+limit meant for arithmetic it was no longer doing.
+
+Then the mask, the same body of kernel code with a different answer to one question, how far does this row see. We broke it on purpose twice, and most of the tests objected both times. The Mac was asked about the sailboat and the
+lighthouse and gave HuggingFace's sentence, word for word, then did it again for the whole picture.
+
+It cannot open the picture's file yet. That needs macOS's own decoder, and it comes next to this and not inside it.

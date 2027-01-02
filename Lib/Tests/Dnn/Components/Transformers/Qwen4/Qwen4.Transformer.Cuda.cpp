@@ -422,6 +422,9 @@ namespace Mila::Tests::Dnn::Components::Transformers::Qwen4
         {
             this->expectImageLogits();
 
+            // The tower computes in BF16 whatever the layers do.
+            this->least_exact_ = TestFixture::NetworkType::kImagePrecision;
+
             for ( const dim_t chunk : { kContext, kCaptureChunk, dim_t{ 5 } } )
             {
                 auto network = this->networkWithTheTower( chunk );

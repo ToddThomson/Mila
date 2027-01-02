@@ -130,6 +130,9 @@ registers cost 1.14 to 1.44 times FP16. A norm's sum of squares or a matmul's ac
 or accuracy needs it, each with the measurement that earned it. This is not a way back to FP32 math: nothing is stored in
 FP32 for it, and storage is what cost 3 times.
 
+**The part that reads pictures computes in BF16 on Metal too**, beside an FP16 decoder (*decided* 2026-12-31). It is a small network of its own that
+runs once a picture, and Gemma 4 12B's passes FP16's largest value inside its first product (`../../../../Models/Gemma/Gemma4Modality.md` 5.3).
+
 ### 3.3 How a chip gets its precision
 
 Precision stays compile-time inside a model. The choice is made once at load, the way `Models/QuantizationDispatch.ixx`
@@ -288,7 +291,8 @@ own statistics is the leaning (`Issues/Vnext.md`); this is the first piece of it
 
 **Agreed, on backend parity (section 10).** Prefill attention on Metal is one fused kernel a layer, as
 CUDA's flash prefill is (`GqaFlashAttention.md`), over every cache CUDA's covers: the whole cache, the sliding window's
-ring and the FP8 cache, at head sizes 128, 256 and 512, in FP16 and BF16. The unfused pipeline of Phase 3 -- Q x K^T
+ring and the FP8 cache, at head sizes 128, 256 and 512, in FP16 and BF16, and at 256 and 512 for a prompt that holds a picture, whose rows
+attend up to bounds of their own (`../../../../Models/Gemma/Gemma4Modality.md` 5.4). The unfused pipeline of Phase 3 -- Q x K^T
 through the Linear product, a causal softmax over the scores, attention x V -- stays built as the reference the fused
 kernel is tested against, and runs only where the op is told not to fuse.
 

@@ -44,6 +44,12 @@ inline uint gqa_position_of_row( uint row, uint last, uint capacity )
     return last - ( last - row ) % capacity;
 }
 
+// The first key position a query at `position` attends: the cache's first, or its window's.
+inline uint gqa_first_key( constant GqaGeometry& geometry, uint position )
+{
+    return geometry.window > 0 && position + 1 > geometry.window ? position + 1 - geometry.window : 0;
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // The cache write. Element `index` of K and V's [B, tokens, NKV, HS] goes to the cache at its absolute position.
 // ---------------------------------------------------------------------------------------------------------------------
@@ -237,8 +243,74 @@ template [[host_name("gqa_permute_query_half")]] kernel void gqa_permute_query<h
 template [[host_name("gqa_permute_query_bfloat")]] kernel void gqa_permute_query<bfloat>(
     device const bfloat*, device bfloat*, constant GqaGeometry&, uint );
 
+// The last key position a prefill's row attends. In a causal prefill that is the row's own position; where the prompt holds an image,
+// it is the bound the context gives each row, the image's last token for every token of an image (Gemma4Modality.md 5.4). `token` counts
+// from the first row of this dispatch, and the bounds are bound from there. Neither ever falls from one row to the next.
+struct GqaCausalRows
+{
+    uint lastKey( uint position, uint ) const { return position; }
+};
+
+struct GqaBoundedRows
+{
+    device const int* last_keys;
+
+    uint lastKey( uint, uint token ) const { return uint( last_keys[token] ); }
+};
+
 // A row of [B, NH, tokens, score_stride] per SIMD-group, its columns the cache's rows up to the positions attended. Everything outside
 // the row's band is zero, for the product with V that follows.
+template<typename TElement, typename TRowKeys>
+inline void gqa_prefill_softmax_row(
+    device const TElement* scores, device TElement* attention, constant GqaGeometry& geometry, uint attended, TRowKeys row_keys,
+    uint row, uint lane, uint threads )
+{
+    const uint token = row % geometry.tokens;
+    const uint position = geometry.position_offset + token;
+    const uint first_key = gqa_first_key( geometry, position );
+    const uint last_key = row_keys.lastKey( position, token );
+    const uint start = row * geometry.score_stride;
+    const uint columns = min( attended, geometry.capacity );
+    const uint last = attended - 1;
+
+    float largest = -FLT_MAX;
+
+    for ( uint j = lane; j < columns; j += threads )
+    {
+        const uint key = gqa_position_of_row( j, last, geometry.capacity );
+
+        if ( key >= first_key && key <= last_key )
+        {
+            largest = max( largest, float( scores[start + j] ) );
+        }
+    }
+
+    largest = simd_max( largest );
+
+    float sum = 0.0f;
+
+    for ( uint j = lane; j < columns; j += threads )
+    {
+        const uint key = gqa_position_of_row( j, last, geometry.capacity );
+
+        if ( key >= first_key && key <= last_key )
+        {
+            sum += exp( float( scores[start + j] ) - largest );
+        }
+    }
+
+    sum = simd_sum( sum );
+
+    for ( uint j = lane; j < columns; j += threads )
+    {
+        const uint key = gqa_position_of_row( j, last, geometry.capacity );
+
+        attention[start + j] = key >= first_key && key <= last_key
+            ? TElement( exp( float( scores[start + j] ) - largest ) / sum )
+            : TElement( 0.0f );
+    }
+}
+
 template<typename TElement>
 kernel void gqa_prefill_softmax(
     device const TElement* scores [[buffer(0)]],
@@ -249,55 +321,32 @@ kernel void gqa_prefill_softmax(
     uint lane [[thread_index_in_simdgroup]],
     uint3 threads [[threads_per_threadgroup]] )
 {
-    const uint row = group.x;
-    const uint position = geometry.position_offset + row % geometry.tokens;
-    const uint first_key = geometry.window > 0 && position + 1 > geometry.window ? position + 1 - geometry.window : 0;
-    const uint start = row * geometry.score_stride;
-    const uint columns = min( attended, geometry.capacity );
-    const uint last = attended - 1;
+    gqa_prefill_softmax_row( scores, attention, geometry, attended, GqaCausalRows{}, group.x, lane, threads.x );
+}
 
-    float largest = -FLT_MAX;
-
-    for ( uint j = lane; j < columns; j += threads.x )
-    {
-        const uint key = gqa_position_of_row( j, last, geometry.capacity );
-
-        if ( key >= first_key && key <= position )
-        {
-            largest = max( largest, float( scores[start + j] ) );
-        }
-    }
-
-    largest = simd_max( largest );
-
-    float sum = 0.0f;
-
-    for ( uint j = lane; j < columns; j += threads.x )
-    {
-        const uint key = gqa_position_of_row( j, last, geometry.capacity );
-
-        if ( key >= first_key && key <= position )
-        {
-            sum += exp( float( scores[start + j] ) - largest );
-        }
-    }
-
-    sum = simd_sum( sum );
-
-    for ( uint j = lane; j < columns; j += threads.x )
-    {
-        const uint key = gqa_position_of_row( j, last, geometry.capacity );
-
-        attention[start + j] = key >= first_key && key <= position
-            ? TElement( exp( float( scores[start + j] ) - largest ) / sum )
-            : TElement( 0.0f );
-    }
+template<typename TElement>
+kernel void gqa_prefill_softmax_bounded(
+    device const TElement* scores [[buffer(0)]],
+    device TElement* attention [[buffer(1)]],
+    device const int* last_keys [[buffer(2)]],
+    constant GqaGeometry& geometry [[buffer(3)]],
+    constant uint& attended [[buffer(4)]],
+    uint3 group [[threadgroup_position_in_grid]],
+    uint lane [[thread_index_in_simdgroup]],
+    uint3 threads [[threads_per_threadgroup]] )
+{
+    gqa_prefill_softmax_row( scores, attention, geometry, attended, GqaBoundedRows{ last_keys }, group.x, lane, threads.x );
 }
 
 template [[host_name("gqa_prefill_softmax_half")]] kernel void gqa_prefill_softmax<half>(
     device const half*, device half*, constant GqaGeometry&, constant uint&, uint3, uint, uint3 );
 template [[host_name("gqa_prefill_softmax_bfloat")]] kernel void gqa_prefill_softmax<bfloat>(
     device const bfloat*, device bfloat*, constant GqaGeometry&, constant uint&, uint3, uint, uint3 );
+
+template [[host_name("gqa_prefill_softmax_bounded_half")]] kernel void gqa_prefill_softmax_bounded<half>(
+    device const half*, device half*, device const int*, constant GqaGeometry&, constant uint&, uint3, uint, uint3 );
+template [[host_name("gqa_prefill_softmax_bounded_bfloat")]] kernel void gqa_prefill_softmax_bounded<bfloat>(
+    device const bfloat*, device bfloat*, device const int*, constant GqaGeometry&, constant uint&, uint3, uint, uint3 );
 
 // attention * V, one tile per threadgroup. V's rows are the keys, so unlike a Linear's weights it multiplies as stored.
 template<typename TElement>
@@ -685,7 +734,7 @@ struct GqaBands
         // A reader at position 0 has no key before it, and attends nothing: every block writes a sum of zero.
         const int last = *decode_position + int( token ) - int( geometry.keys_before );
         const uint position = last >= 0 ? uint( last ) : 0;
-        const uint first_key = last < 0 ? 1 : geometry.window > 0 && position + 1 > geometry.window ? position + 1 - geometry.window : 0;
+        const uint first_key = last < 0 ? 1 : gqa_first_key( geometry, position );
 
         return GqaBandKeys{ first_key, position, geometry.capacity };
     }

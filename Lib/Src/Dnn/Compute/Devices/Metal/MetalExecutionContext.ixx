@@ -11,6 +11,7 @@ module;
 export module Compute.MetalExecutionContext;
 
 import std;
+import Compute.DeviceAllocation;
 import Compute.DeviceId;
 import Compute.DeviceOutOfMemoryError;
 import Compute.DeviceType;
@@ -20,6 +21,7 @@ import Compute.MetalBufferLocation;
 import Compute.MetalDevice;
 import Compute.MetalKernelLibrary;
 import Compute.MetalMatrixView;
+import Compute.PrefillKeyBounds;
 import Dnn.TensorDataType;
 import Dnn.TensorTypes;
 
@@ -86,6 +88,8 @@ namespace Mila::Dnn::Compute
                 throw std::runtime_error( "The GPU could not make a Metal command queue." );
             }
 
+            position_ints_ = static_cast<int*>( device_->allocate( kPositionInts * sizeof( int ) ) );
+
             // Empty unless the device's hold requests residency; then it holds every allocation (MemoryHold).
             queue_->addResidencySet( device_->residencySet() );
         }
@@ -101,10 +105,7 @@ namespace Mila::Dnn::Compute
                 std::println( std::cerr, "MetalExecutionContext: work still open at destruction failed: {}", error.what() );
             }
 
-            if ( decode_position_ )
-            {
-                device_->deallocate( decode_position_ );
-            }
+            device_->deallocate( position_ints_ );
 
             if ( scratch_ )
             {
@@ -297,23 +298,69 @@ namespace Mila::Dnn::Compute
         {
             synchronize();
 
-            if ( !decode_position_ )
-            {
-                decode_position_ = static_cast<int*>( device_->allocate( sizeof( int ) ) );
-            }
-
-            *decode_position_ = narrowToKernelIndex( position );
+            *position_ints_ = narrowToKernelIndex( position );
+            decode_position_set_ = true;
         }
 
         /// Where a decode kernel binds the position. @throws std::logic_error Before the position has been set.
         [[nodiscard]] const void* decodePositionAddress() const
         {
-            if ( !decode_position_ )
+            if ( !decode_position_set_ )
             {
                 throw std::logic_error( "A Metal decode ran before its position was set on the execution context." );
             }
 
-            return decode_position_;
+            return position_ints_;
+        }
+
+        /**
+         * @brief Write how far each row of the next prefill chunk attends, where its kernels read it.
+         *
+         * Open work finishes first, as for a decode position: the chunk before may still read its own bounds.
+         *
+         * @throws As PrefillKeyBounds does.
+         */
+        void setPrefillKeyBounds( dim_t position_offset, std::span<const dim_t> bounds ) override
+        {
+            clearPrefillKeyBounds();
+
+            if ( bounds.empty() )
+                return;
+
+            const PrefillKeyBounds checked( position_offset, bounds );
+
+            synchronize();
+            std::ranges::copy( checked.lastKeys(), position_ints_ + 1 );
+            key_bounds_ = checked;
+        }
+
+        void clearPrefillKeyBounds() noexcept override
+        {
+            key_bounds_.reset();
+        }
+
+        /**
+         * @brief Each row's last key position, for a prefill of rows [position_offset, position_offset + chunk_length).
+         *
+         * One int a row, in memory both the kernels and the host read.
+         *
+         * @return Null when no bounds are set, which is causal attention.
+         * @throws std::logic_error When the bounds were set for another chunk.
+         */
+        [[nodiscard]] const int* getPrefillKeyBounds( dim_t position_offset, dim_t chunk_length ) const
+        {
+            if ( !key_bounds_ )
+                return nullptr;
+
+            key_bounds_->requireChunk( position_offset, chunk_length );
+
+            return position_ints_ + 1;
+        }
+
+        /// The ints the decode position and the prefill key bounds are read from.
+        [[nodiscard]] std::size_t getHeldDeviceBytes( std::size_t granularity ) const noexcept override
+        {
+            return occupiedDeviceBytes( kPositionInts * sizeof( int ), granularity );
         }
 
         /**
@@ -737,7 +784,16 @@ namespace Mila::Dnn::Compute
         MTL::ComputeCommandEncoder* compute_encoder_{ nullptr };
         MTL::BlitCommandEncoder* blit_encoder_{ nullptr };
         std::vector<MTL::Tensor*> tensors_in_flight_;
-        int* decode_position_{ nullptr };
+
+        // One allocation, as CUDA's: the decode position, then the next prefill chunk's key bounds. It is made once at a fixed size,
+        // so its price is known before the build.
+        static constexpr std::size_t kPositionInts = 1 + static_cast<std::size_t>( PrefillKeyBounds::kMostRows );
+        int* position_ints_{ nullptr };
+        bool decode_position_set_{ false };
+
+        // The next prefill chunk's key bounds, when set.
+        std::optional<PrefillKeyBounds> key_bounds_;
+
         void* scratch_{ nullptr };
         std::size_t scratch_bytes_{ 0 };
         bool scratch_reserved_{ false };

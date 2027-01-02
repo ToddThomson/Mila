@@ -5,7 +5,7 @@ computes in BF16, so the yardstick is HuggingFace's own BF16 run against its FP3
 gradient with noise, and flat areas, whose variance the layer norms' epsilon decides -- so no image library is needed and
 the resize is not part of the comparison.
 
-Read by the GemmaImageEmbedderCudaTests in Lib/Tests.
+Read by the GemmaImageEmbedderTests in Lib/Tests.
 
 Usage:
     python Gemma/hf_gemma_image_reference.py --model google/gemma-4-12B-it-qat-q4_0-unquantized \

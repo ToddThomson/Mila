@@ -100,6 +100,25 @@ namespace Mila::Deployment
             }
         }
 
+        /// Whether a model of the architecture reads pictures on the device type with the image weights at @p images.
+        template<DeviceType TDeviceType>
+        bool readsImageWeightsAt( std::string_view architecture, const std::filesystem::path& images )
+        {
+            return readsImageWeights( architecture, WeightsReader( images ).getWeightsMetadata().architecture, TDeviceType );
+        }
+
+        /// What the package's record says of the model, with pictures where the model was loaded to read them.
+        ModelCapabilities capabilitiesOf( const InstalledModel& installed, const ILanguageModel& model )
+        {
+            ModelCapabilities capabilities = installed.capabilities();
+            std::erase( capabilities.modalities, kImageModality );
+
+            if ( model.readsImages() )
+                capabilities.modalities.emplace_back( kImageModality );
+
+            return capabilities;
+        }
+
         /**
          * @brief The request with the package's own image weights, so that a model that accepts images is loaded ready
          *        for them unasked (Deployment.md 2.2). Unchanged where it names some, asks for text alone, or has none.
@@ -109,19 +128,13 @@ namespace Mila::Deployment
         {
             Request ready = request;
 
-            if ( request.getImageWeights() || request.isTextAlone()
-                || !isSupportedModality( installed.architecture(), kImageModality, TDeviceType ) )
+            if ( request.getImageWeights() || request.isTextAlone() )
                 return ready;
 
-            const StoredModel& stored = installed.stored();
+            const std::optional<std::filesystem::path> images = installed.imageWeights();
 
-            for ( const auto& file : stored.record.files )
-            {
-                const auto path = stored.file_paths.find( file.path );
-
-                if ( file.role == kImageRole && path != stored.file_paths.end() )
-                    ready.withImageWeights( path->second );
-            }
+            if ( images && readsImageWeightsAt<TDeviceType>( installed.architecture(), *images ) )
+                ready.withImageWeights( *images );
 
             return ready;
         }
@@ -496,10 +509,11 @@ namespace Mila::Deployment
                 // With its image weights, as withPackageImages() has them once it is installed: their header prices them.
                 Request asked = request;
 
-                if ( !request.getImageWeights() && !request.isTextAlone()
-                    && isSupportedModality( published.manifest()->architecture, kImageModality, TDeviceType ) )
+                if ( !request.getImageWeights() && !request.isTextAlone() )
                 {
-                    if ( const auto image_header = published.imageWeightsHeader( hub, store ) )
+                    const auto image_header = published.imageWeightsHeader( hub, store );
+
+                    if ( image_header && readsImageWeightsAt<TDeviceType>( published.manifest()->architecture, *image_header ) )
                         asked.withImageWeights( *image_header );
                 }
 
@@ -583,7 +597,7 @@ namespace Mila::Deployment
         Plan plan,
         PromptPrefixReuse prefix_reuse )
         : installed_( std::move( installed ) ),
-          capabilities_( installed_.capabilities() ),
+          capabilities_( capabilitiesOf( installed_, *model ) ),
           model_( std::move( model ) ),
           tokenizer_( std::move( tokenizer ) ),
           protocol_( std::move( protocol ) ),
