@@ -383,7 +383,7 @@ namespace Mila::Tests::Dnn::Models
             const BuildContext context = BuildContext( shape_t{ 1, kSegmentLength }, RuntimeMode::Inference, false )
                 .withAllocationGranularity( reading.allocation_granularity );
             const dim_t rows = chunk_rows.value_or(
-                Mila::Deployment::choosePrefillChunk( *network, context, reading.free_bytes ).chunk_rows );
+                Mila::Deployment::choosePrefillChunk( *network, context, reading.free_bytes ).prefill.chunk_rows );
 
             network->build( context.withPrefillSize( rows ) );
             network->loadParameters( reader );

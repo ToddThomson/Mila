@@ -74,7 +74,7 @@ kept for the model already published, and a gap in it is not work. The table is 
 | Sampling overlapped with the next forward | Y | Y | Y | Y | every family's loop enqueues the next decode before reading the token back |
 | Prompt-prefix reuse | Y | Y | n/a | n/a | Llama and Gemma go back to any position; Qwen 3.8 and Qwen 4 return to the position saved at the end of a prompt (`savePosition`), which is what an agent's rounds need (section 5) |
 | Drafted decoding | n/a | Y | -- | Y | Gemma by Google's drafter, which no installed package carries yet (`BACKLOG.md`); Qwen 4 by its own draft head, on wherever the plan stays as it is (`../../Deployment/Deployment.md` 2.1). Llama 3.x publishes neither |
-| A conversation's state saved and restored | Y | Y | Y | Y | `SavedState.Cuda.cpp`, and Qwen 4's in `Qwen4Model.Parity.Cuda.cpp` (`../../Apps/Assistant/AssistantMasterSession.md` 8.2) |
+| A conversation's state saved and restored | Y | Y | Y | Y | `SavedState.Cuda.cpp`, and Qwen 4's in `Qwen4Model.Whole.Cuda.cpp` (`../../Apps/Assistant/AssistantMasterSession.md` 8.2) |
 | Correct at the trained context length | partial | Y | Y | partial | Llama's quality across the planner's range is L3; Qwen 4 is measured to 229,376, and nothing above 262,144 of its 1,048,576 |
 | Flash-attention prefill | Y | Y | Y | Y | every BF16 build of every family, with no context threshold (8.4, L4) |
 

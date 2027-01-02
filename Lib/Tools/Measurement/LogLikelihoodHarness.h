@@ -43,7 +43,7 @@ namespace Mila::Measurement
         const BuildContext context = BuildContext( shape_t{ 1, context_length }, RuntimeMode::Inference, false )
             .withAllocationGranularity( reading.allocation_granularity );
 
-        const PrefillChunking chunking = Mila::Deployment::choosePrefillChunk( *network, context, reading.free_bytes );
+        const PrefillChunking chunking = Mila::Deployment::choosePrefillChunk( *network, context, reading.free_bytes ).prefill;
 
         // A model's load refuses here; a measurement builds anyway, since its scores do not depend on the fit, but a
         // build past free memory may spill on WDDM and its timings then mean nothing.

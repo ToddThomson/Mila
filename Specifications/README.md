@@ -206,6 +206,7 @@ The weights' formats, and in `KvCache/` the KV cache's policies and its storage.
 | Document | Role | Decides or records | Notes |
 |---|---|---|---|
 | [Tests/Testing.md](Tests/Testing.md) | Design | Component test methodology | |
+| [Tests/Testing.LoadedModels.md](Tests/Testing.LoadedModels.md) | Design | How the tests of the whole Qwen 4 35B-A3B load the published package once and share it | |
 | [Tests/Testing.Tensors.md](Tests/Testing.Tensors.md) | Plan | Coverage worklist for the Tensor suite | Core `Tensor.ixx` done; the wider `Tensors/` tree open. Ten test files cite it for the value-type archetype. Drains when every row is covered |
 
 ### Tools

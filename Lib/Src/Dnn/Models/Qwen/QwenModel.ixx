@@ -788,7 +788,7 @@ namespace Mila::Dnn
                 BuildContext( shape_t{ 1, context_length }, RuntimeMode::Inference, false )
                 .withAllocationGranularity( allocationGranularity( device_id ) );
             const std::size_t free_bytes = readFreeDeviceBytes( device_id );
-            PrefillChunking prefill = choosePrefillChunk( *network, priced, free_bytes );
+            PrefillChunking prefill = choosePrefillChunk( *network, priced, free_bytes ).prefill;
 
             // After the chunk, from what it left: a block of score rows for the layers that prefill unfused.
             const BuildContext chunked = priced.withPrefillSize( prefill.chunk_rows );

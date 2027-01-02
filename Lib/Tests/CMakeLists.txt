@@ -398,6 +398,7 @@ if(MILA_ENABLE_CUDA)
         "Dnn/Models/Qwen4/Qwen4Model.Image.Cuda.cpp"
         "Dnn/Models/Qwen4/Qwen4Model.Parity.Cuda.cpp"
         "Dnn/Models/Qwen4/Qwen4Model.Q4_0.Cuda.cpp"
+        "Dnn/Models/Qwen4/Qwen4Model.Whole.Cuda.cpp"
         "Dnn/Models/Qwen4/Qwen4.InstructionRetention.Cuda.cpp"
         "Dnn/Components/FFN/MLP/MLP.Cuda.cpp"
         "Dnn/Components/FFN/Swiglu/Swiglu.Cuda.cpp"

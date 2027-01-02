@@ -610,10 +610,12 @@ Two consequences worth having:
   original goal and is not true today, since a price needs a context on a real device.
 
 The chunk rungs are a family trait, `kPrefillChunkRungs` on each transformer, walked by one function,
-`choosePrefillChunk` (`Deployment/Planning/PrefillChunkRule.ixx`), which the planner calls; no transformer chooses its own
-chunk (Phase 2). A family may decide its context length at a shorter chunk than its longest and take the longer one only
-where that context leaves room: Qwen 4 does, at 1,024 of its 2,048 rows, since its longer chunk moves experts to host
-memory, the limit on its context (`Dnn/Models/Qwen4/Qwen4-MoE.md`, *The 2,048-row chunk*).
+`choosePrefillChunk` (`Deployment/Planning/PrefillChunkRule.ixx`), which the planner calls; no transformer chooses its
+own chunk (Phase 2). It prices the shortest rung first and returns the footprint with the chunk. No rung needs less
+memory than the shortest, so a context that does not fit there fits nowhere, and an automatic search prices it once. A
+family may decide its context length at a shorter chunk than its longest and take the longer one only where that context
+leaves room: Qwen 4 does, at 1,024 of its 2,048 rows, since its longer chunk moves experts to host memory, the limit on
+its context (`Dnn/Models/Qwen4/Qwen4-MoE.md`, *The 2,048-row chunk*).
 
 ---
 

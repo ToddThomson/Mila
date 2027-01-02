@@ -44,6 +44,9 @@ namespace Mila::Tests::Deployment
         constexpr std::size_t kStepMiB = 128;
         constexpr std::size_t kFineStepMiB = 32;
 
+        /// The step once a plan is worth what the largest device's is: more memory has nothing left to give it.
+        constexpr std::size_t kSettledStepMiB = 1024;
+
         constexpr std::size_t kLittleHostMemory = 15800 * kMiB;
 
         /// Rows of a prefill chunk that are worth more than a longer context, past the agentic depth.
@@ -77,6 +80,16 @@ namespace Mila::Tests::Deployment
                 plan.imageWeights() && plan.imageWeightsPlacement() == ImageWeightsPlacement::Device );
         }
 
+        /// The size to plan after @p free_mib: one step on, or a long one where the plan is settled, and never past the last.
+        std::size_t nextSize( std::size_t free_mib, std::size_t step_mib, std::size_t most_free_mib, const std::optional<Plan>& plan,
+            const std::optional<Plan>& largest )
+        {
+            const bool settled = plan && largest && worthOf( *plan ) == worthOf( *largest );
+            const std::size_t next = free_mib + ( settled ? std::max( step_mib, kSettledStepMiB ) : step_mib );
+
+            return free_mib < most_free_mib ? std::min( next, most_free_mib ) : next;
+        }
+
         std::string describe( const std::optional<Plan>& plan )
         {
             if ( !plan )
@@ -99,19 +112,24 @@ namespace Mila::Tests::Deployment
                     plan->speculativeDecode().has_value(), plan->imageWeightsPlacement() ) : std::tuple( false, dim_t{ 0 }, false, false, ImageWeightsPlacement::Device );
             };
 
+            DeviceReadings largest_readings = readingsOf( most_free_mib * kMiB, pinnable_host_bytes );
+            const std::optional<Plan> largest = choose( largest_readings ).plan;
+
             std::optional<Plan> smaller;
+            std::optional<Plan> plan;
+            std::size_t smaller_mib = least_free_mib;
             std::vector<std::string> worse;
 
-            for ( std::size_t free_mib = least_free_mib; free_mib <= most_free_mib; free_mib += step_mib )
+            for ( std::size_t free_mib = least_free_mib; free_mib <= most_free_mib; free_mib = nextSize( free_mib, step_mib, most_free_mib, plan, largest ) )
             {
                 DeviceReadings readings = readingsOf( free_mib * kMiB, pinnable_host_bytes );
-                const std::optional<Plan> plan = choose( readings ).plan;
+                plan = choose( readings ).plan;
 
                 if ( print_all || free_mib == least_free_mib || free_mib == most_free_mib || kindOf( plan ) != kindOf( smaller ) )
                     std::cout << std::format( "[sizes] {:>6} MiB free: {}\n", free_mib, describe( plan ) );
 
                 if ( smaller && ( !plan || worthOf( *plan ) < worthOf( *smaller ) ) )
-                    worse.push_back( std::format( "{} MiB free: {}; with {} MiB less: {}", free_mib, describe( plan ), step_mib, describe( smaller ) ) );
+                    worse.push_back( std::format( "{} MiB free: {}; with {} MiB less: {}", free_mib, describe( plan ), free_mib - smaller_mib, describe( smaller ) ) );
 
                 if ( plan )
                     EXPECT_GE( plan->contextLength(), kShortestContext ) << free_mib << " MiB free";
@@ -120,6 +138,7 @@ namespace Mila::Tests::Deployment
                     EXPECT_GE( plan->contextLength(), smaller->contextLength() ) << free_mib << " MiB free";
 
                 smaller = plan;
+                smaller_mib = free_mib;
             }
 
             EXPECT_TRUE( worse.empty() ) << worse.size() << " sizes plan less than the one before, the first at " << worse.front();
@@ -232,13 +251,16 @@ namespace Mila::Tests::Deployment
 
         int same = 0;
         int compared = 0;
+        DeviceReadings largest_readings = readingsOf( kMostFreeMiB * kMiB, 0 );
+        const std::optional<Plan> largest = gemma( true )( largest_readings ).plan;
+        std::optional<Plan> images;
 
-        for ( std::size_t free_mib = 12 * 1024; free_mib <= kMostFreeMiB; free_mib += 4 * kStepMiB )
+        for ( std::size_t free_mib = 12 * 1024; free_mib <= kMostFreeMiB; free_mib = nextSize( free_mib, 4 * kStepMiB, kMostFreeMiB, images, largest ) )
         {
             SCOPED_TRACE( std::format( "{} MiB free", free_mib ) );
             DeviceReadings readings = readingsOf( free_mib * kMiB, 0 );
             DeviceReadings less = readingsOf( ( free_mib - 128 ) * kMiB, 0 );
-            const std::optional<Plan> images = gemma( true )( readings ).plan;
+            images = gemma( true )( readings ).plan;
             const std::optional<Plan> text = gemma()( readings ).plan;
             const std::optional<Plan> text_with_less = gemma()( less ).plan;
 
@@ -266,16 +288,6 @@ namespace Mila::Tests::Deployment
 
         std::cout << std::format( "[sizes] the same plan with images as without at {} of {} sizes\n", same, compared );
         EXPECT_GT( compared, 0 );
-    }
-
-    // From the first plan there is to a full chunk at the agentic depth, every size printed: where other programs' use of
-    // a card would put it.
-    TEST_F( DeploymentPlannerDeviceSizesCudaTests, Gemma4_26B_UpToTheAgenticDepth )
-    {
-        if ( !fs::exists( gemmaWeights() ) || !fs::exists( gemmaDrafter() ) )
-            GTEST_SKIP() << "Not present: " << gemmaWeights().string();
-
-        expectNoLessWithMoreMemory( 0, gemma(), 2 * kFineStepMiB, 13824, 15168, true );
     }
 
     TEST_F( DeploymentPlannerDeviceSizesCudaTests, Qwen4_35B_A3B_MoreMemoryPlansNoLess )
@@ -313,13 +325,16 @@ namespace Mila::Tests::Deployment
 
         int same = 0;
         int compared = 0;
+        DeviceReadings largest_readings = readingsOf( kMostFreeMiB * kMiB, 0 );
+        const std::optional<Plan> largest = qwen4( true )( largest_readings ).plan;
+        std::optional<Plan> images;
 
-        for ( std::size_t free_mib = kLeastFreeMiB; free_mib <= kMostFreeMiB; free_mib += 4 * kStepMiB )
+        for ( std::size_t free_mib = kLeastFreeMiB; free_mib <= kMostFreeMiB; free_mib = nextSize( free_mib, 4 * kStepMiB, kMostFreeMiB, images, largest ) )
         {
             SCOPED_TRACE( std::format( "{} MiB free", free_mib ) );
             DeviceReadings readings = readingsOf( free_mib * kMiB, 0 );
             DeviceReadings less = readingsOf( ( free_mib - 256 ) * kMiB, 0 );
-            const std::optional<Plan> images = qwen4( true )( readings ).plan;
+            images = qwen4( true )( readings ).plan;
             const std::optional<Plan> text = qwen4()( readings ).plan;
             const std::optional<Plan> text_with_less = qwen4()( less ).plan;
 
@@ -359,6 +374,16 @@ namespace Mila::Tests::Deployment
 
         std::cout << std::format( "[sizes] the same plan with images as without at {} of {} sizes\n", same, compared );
         EXPECT_GT( compared, 0 );
+    }
+
+    // By hand, a table to read: every size from the first plan there is to a full chunk at the agentic depth, where other
+    // programs' use of a card would put it.
+    TEST_F( DeploymentPlannerDeviceSizesCudaTests, DISABLED_Gemma4_26B_UpToTheAgenticDepth )
+    {
+        if ( !fs::exists( gemmaWeights() ) || !fs::exists( gemmaDrafter() ) )
+            GTEST_SKIP() << "Not present: " << gemmaWeights().string();
+
+        expectNoLessWithMoreMemory( 0, gemma(), 2 * kFineStepMiB, 13824, 15168, true );
     }
 
     // By hand, one at a time or side by side: about a minute each.

@@ -181,7 +181,7 @@ namespace Mila::Tests::Deployment
             PrefillChunking plan;
             {
                 TNetwork planner( "network", config, device );
-                plan = choosePrefillChunk( planner, priced, totals[ planned_index ] );
+                plan = choosePrefillChunk( planner, priced, totals[ planned_index ] ).prefill;
             }
 
             ASSERT_EQ( plan.chunk_rows, planned_rung );
@@ -222,13 +222,13 @@ namespace Mila::Tests::Deployment
         for ( std::size_t index = 0; index < rung_count; ++index )
         {
             const dim_t rung = GemmaNetwork::kPrefillChunkRungs[ index ];
-            const PrefillChunking at = choosePrefillChunk( planner, priced, totals[ index ] );
+            const PrefillChunking at = choosePrefillChunk( planner, priced, totals[ index ] ).prefill;
 
             EXPECT_EQ( at.chunk_rows, rung ) << "a reading equal to rung " << rung << "'s total";
             EXPECT_EQ( at.unconstrained_chunk_rows, GemmaNetwork::kPrefillChunkRungs[ 0 ] );
             EXPECT_TRUE( at.fits_available_memory );
 
-            const PrefillChunking below = choosePrefillChunk( planner, priced, totals[ index ] - 1 );
+            const PrefillChunking below = choosePrefillChunk( planner, priced, totals[ index ] - 1 ).prefill;
 
             if ( index + 1 < rung_count )
             {
@@ -249,8 +249,8 @@ namespace Mila::Tests::Deployment
         const DeviceId device = Device::Cuda( 0 );
         GemmaNetwork planner( "network", gemmaConfig(), device );
 
-        const PrefillChunking at_1024 = choosePrefillChunk( planner, pricedFor( device, 1024 ), 0 );
-        const PrefillChunking at_700 = choosePrefillChunk( planner, pricedFor( device, 700 ), 0 );
+        const PrefillChunking at_1024 = choosePrefillChunk( planner, pricedFor( device, 1024 ), 0 ).prefill;
+        const PrefillChunking at_700 = choosePrefillChunk( planner, pricedFor( device, 700 ), 0 ).prefill;
 
         EXPECT_EQ( at_1024.chunk_rows, 1024 );
         EXPECT_EQ( at_700.chunk_rows, 512 );
@@ -264,7 +264,7 @@ namespace Mila::Tests::Deployment
         const DeviceId device = Device::Cuda( 0 );
         LlamaNetwork planner( "network", llamaConfig(), device );
 
-        const PrefillChunking chunking = choosePrefillChunk( planner, pricedFor( device, 100 ), 1 );
+        const PrefillChunking chunking = choosePrefillChunk( planner, pricedFor( device, 100 ), 1 ).prefill;
 
         EXPECT_EQ( chunking.chunk_rows, 100 );
         EXPECT_EQ( chunking.unconstrained_chunk_rows, 100 );

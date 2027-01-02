@@ -107,11 +107,10 @@ namespace Mila::Deployment
 
             // Zero tells the rule the device could not say, so a device that reported memory and has none left
             // after the headroom is given one byte instead: the rule then returns its smallest rung, not fitting.
-            const PrefillChunking prefill = choosePrefillChunk(
+            const DeploymentFootprint chosen = choosePrefillChunk(
                 network, context, reports_memory ? std::max<std::size_t>( budget, 1 ) : 0, longest_chunk, shortest_chunk );
 
-            return Priced{ context_length, prefill,
-                network.getRequiredMemory( context.withPrefillSize( prefill.chunk_rows ) ) };
+            return Priced{ context_length, chosen.prefill, chosen.memory };
         };
 
         auto fits = [&]( const Priced& priced )

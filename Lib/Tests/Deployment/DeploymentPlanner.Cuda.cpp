@@ -104,7 +104,7 @@ namespace Mila::Tests::Deployment
         {
             const BuildContext context = BuildContext( shape_t{ 1, context_length }, RuntimeMode::Inference, false )
                 .withAllocationGranularity( allocationGranularity( Device::Cuda( 0 ) ) );
-            const PrefillChunking prefill = choosePrefillChunk( network, context, budget );
+            const PrefillChunking prefill = choosePrefillChunk( network, context, budget ).prefill;
 
             return { context_length, prefill, network.getRequiredMemory( context.withPrefillSize( prefill.chunk_rows ) ) };
         }

@@ -141,7 +141,7 @@ prints what the program itself holds beside the budget; it could judge by that w
 Four questions for each of the slowest 50. None of them has been read with these in mind, so none is said to be unneeded:
 
 - **What fault would it alone catch,** that a faster test does not?
-- **Does it repeat another?** Two of the Qwen 4 tests run with and without the FP8 KV cache, at 68 to 81 s each: `SplitExperts_Q4_0_KeepsGenerating` and `SplitExperts_Q4_0_ReturnsToASavedPromptAndASavedConversation`.
+- **Does it repeat another?** The five tests of the whole Qwen 4 35B-A3B each loaded and quantized it, 359 s of the 746; they now share the published package (`Specifications/Tests/Testing.LoadedModels.md`). The planner's sweeps, seven tests by now, took 312 s and take 119 s: a context that fits nowhere is priced once, and a sweep takes longer steps where more memory changes nothing. The rest have not been read for this.
 - **Is it for a deprecated model?** Qwen 3.8 still has to load, and may not need the rest of its tests.
 - **When does it have to run?** At every commit, or overnight and when a calculation or a model's loading changes. Without the slowest 25 that run would have taken about 529 s (*arithmetic*).
 

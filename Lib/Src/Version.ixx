@@ -87,18 +87,8 @@ namespace Mila
     /// </summary>
     /// <returns>A Version object describing the running library.</returns>
     /// <remarks>
-    /// The version components are injected by the build as PUBLIC compile
-    /// definitions (see the Versioning block in Lib/CMakeLists.txt), sourced
-    /// from Version.txt. find_package consumers recompile this module unit and
-    /// pick the definitions up via the exported target's interface, so no
-    /// version header is shipped.
+    /// Defined in Implementation/Version.cpp, the one file the build gives Version.txt's value to, so that
+    /// raising the version recompiles that file alone.
     /// </remarks>
-    export Version getAPIVersion()
-    {
-        return Version{
-            MILA_VERSION_MAJOR,
-            MILA_VERSION_MINOR,
-            MILA_VERSION_PATCH,
-            MILA_VERSION_PRERELEASE_TAG };
-    }
+    export Version getAPIVersion();
 }

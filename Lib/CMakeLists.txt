@@ -1703,18 +1703,15 @@ target_include_directories( Mila INTERFACE
 # in project(VERSION) (CMake accepts only numeric major.minor.patch), so it is
 # carried in MILA_PRERELEASE_TAG (also set at the root).
 #
-# Both are surfaced to source as PUBLIC compile definitions rather than a
-# generated, install-mirrored Version.h. They flow to find_package consumers --
-# who recompile the module units -- through the exported target's interface
-# compile definitions, so Mila::getAPIVersion() works without any header to ship.
-set(MILA_SEMVER "${PROJECT_VERSION}")
+# Both are defined for the one file that reads them, and never for the target: the
+# counter in the label is raised before every commit, and a definition on the target
+# is on the command line of every file of Mila and of whatever links it, the CUDA
+# kernels included, so each raise would compile all of them again.
+target_sources(Mila PRIVATE "Src/Implementation/Version.cpp")
 
-target_compile_definitions(Mila PUBLIC
-    MILA_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
-    MILA_VERSION_MINOR=${PROJECT_VERSION_MINOR}
-    MILA_VERSION_PATCH=${PROJECT_VERSION_PATCH}
-    MILA_VERSION_PRERELEASE_TAG="${MILA_PRERELEASE_TAG}"
-)
+set_source_files_properties("Src/Implementation/Version.cpp"
+    PROPERTIES
+        COMPILE_DEFINITIONS "MILA_VERSION_MAJOR=${PROJECT_VERSION_MAJOR};MILA_VERSION_MINOR=${PROJECT_VERSION_MINOR};MILA_VERSION_PATCH=${PROJECT_VERSION_PATCH};MILA_VERSION_PRERELEASE_TAG=\"${MILA_PRERELEASE_TAG}\"")
 
 # =============================================================================
 # Additional Targets and Subdirectories

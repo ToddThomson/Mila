@@ -253,10 +253,10 @@ namespace Mila::Tests::Deployment
         const std::size_t room = bytesAt( text, 8192, 256, 0 );
         const BuildContext context = contextOf( 8192, 1024 );
 
-        EXPECT_EQ( choosePrefillChunk( text, context, room ).chunk_rows, 256 );
-        EXPECT_EQ( choosePrefillChunk( text, context, room, 0, 280 ).chunk_rows, 512 );
-        EXPECT_FALSE( choosePrefillChunk( text, context, room, 0, 280 ).fits_available_memory );
-        EXPECT_EQ( choosePrefillChunk( text, context, std::size_t{ 1 } << 40, 0, 280 ).chunk_rows, 1024 );
+        EXPECT_EQ( choosePrefillChunk( text, context, room ).prefill.chunk_rows, 256 );
+        EXPECT_EQ( choosePrefillChunk( text, context, room, 0, 280 ).prefill.chunk_rows, 512 );
+        EXPECT_FALSE( choosePrefillChunk( text, context, room, 0, 280 ).prefill.fits_available_memory );
+        EXPECT_EQ( choosePrefillChunk( text, context, std::size_t{ 1 } << 40, 0, 280 ).prefill.chunk_rows, 1024 );
 
         const auto planned = [&]( const auto& network, const Request& request )
         {
@@ -275,5 +275,42 @@ namespace Mila::Tests::Deployment
         ASSERT_TRUE( automatic.has_value() );
         EXPECT_GE( automatic->prefillChunkRows(), 512 );
         EXPECT_LT( automatic->contextLength(), 8192 );
+    }
+
+    // An automatic context is searched over hundreds of lengths that do not fit, so each must cost one price and not one
+    // a rung. The footprint comes back with the chunk, so no caller prices it again.
+    TEST( PrefillChunkRule, PricesAContextThatFitsNowhereOnce )
+    {
+        struct CountsPrices : MadeUpNetwork
+        {
+            mutable int prices{ 0 };
+
+            MemoryStats getRequiredMemory( const BuildContext& context ) const
+            {
+                ++prices;
+
+                return MadeUpNetwork::getRequiredMemory( context );
+            }
+        };
+
+        CountsPrices network;
+        const BuildContext context = contextOf( 8192, 1024 );
+        const std::size_t least = bytesAt( network, 8192, 64, 0 );
+        network.prices = 0;
+
+        const DeploymentFootprint nowhere = choosePrefillChunk( network, context, least - 1 );
+
+        EXPECT_EQ( network.prices, 1 );
+        EXPECT_FALSE( nowhere.prefill.fits_available_memory );
+        EXPECT_EQ( nowhere.prefill.chunk_rows, 64 );
+        EXPECT_EQ( nowhere.prefill.unconstrained_chunk_rows, 1024 );
+        EXPECT_EQ( nowhere.memory.totalDeviceBytes(), least );
+
+        const std::size_t middle = bytesAt( network, 8192, 256, 0 );
+        const DeploymentFootprint fitting = choosePrefillChunk( network, context, middle );
+
+        EXPECT_TRUE( fitting.prefill.fits_available_memory );
+        EXPECT_EQ( fitting.prefill.chunk_rows, 256 );
+        EXPECT_EQ( fitting.memory.totalDeviceBytes(), middle );
     }
 }
