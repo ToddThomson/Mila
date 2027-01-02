@@ -50,14 +50,20 @@ namespace Mila::Agents
      */
     export [[nodiscard]] Mila::Dnn::DecodedImage decodeImage( const ImageContent& image );
 
-    /// The width and height a decoder reports, as the file stores them.
+    /// The width and height a decoder reports, as it gives the pixels.
     struct StoredSize
     {
         Mila::Dnn::dim_t width;
         Mila::Dnn::dim_t height;
+
+        /// The turn a HEIC's pixels still need, as orientationOf numbers it: macOS leaves it, and Windows has made it already.
+        int heic_turn{ 1 };
     };
 
-    // The system's decoder, in one of two implementation units that CMake chooses between. Both throw std::runtime_error with
+    /// A print color's cyan, magenta, yellow and black as red, green and blue, by the formula of HuggingFace's loader.
+    void convertInks( const std::uint8_t* inks, std::uint8_t* colors ) noexcept;
+
+    // The system's decoder, in one of three implementation units that CMake chooses between. Each throws std::runtime_error with
     // the end of a sentence that begins with the picture's name, such as "is damaged, so it cannot be opened".
 
     StoredSize readStoredSize( std::span<const std::uint8_t> file, ImageContent::Format format );

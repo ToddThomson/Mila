@@ -1,6 +1,8 @@
 /**
  * @file Assistant.FilePlace.Absent.ixx
  * @brief Assistant.FilePlace where this build cannot ask the system whether a file is on this computer: no file is taken.
+ *
+ * One of three candidate files for Assistant.FilePlace; CMake compiles this one on Linux, whose own is not written.
  */
 
 export module Assistant.FilePlace;

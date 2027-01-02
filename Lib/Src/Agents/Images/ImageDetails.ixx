@@ -16,7 +16,7 @@ namespace Mila::Agents
      * @brief The turn a picture's file asks for, as Exif numbers it: 1 as stored, 3 upside down, 6 and 8 on its side, 2, 4,
      *        5 and 7 mirrored too.
      *
-     * 1 for a HEIC, whose decoder turns it, and for a file that says nothing that can be read.
+     * 1 for a HEIC, whose decoder says its turn, and for a file that says nothing that can be read.
      */
     export [[nodiscard]] int orientationOf( std::span<const std::uint8_t> file, ImageContent::Format format );
 

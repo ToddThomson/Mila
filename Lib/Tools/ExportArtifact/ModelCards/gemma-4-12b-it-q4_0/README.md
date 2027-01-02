@@ -13,9 +13,9 @@ library_name: mila
 
 Google's Gemma 4 12B Instruct in the 4-bit form Google trained it for, packaged for
 [Mila](https://github.com/ToddThomson/Mila). It holds a conversation, thinks before it answers when asked to,
-and calls tools.
+and calls tools. In Mila Assistant it also answers questions about a picture you attach.
 
-**About 7.5 GB to download.** It runs on an NVIDIA GPU with 16 GB of memory and on a Mac with Apple silicon and
+**About 7.6 GB to download.** It runs on an NVIDIA GPU with 16 GB of memory and on a Mac with Apple silicon and
 16 GB.
 
 ## Run it
@@ -52,6 +52,7 @@ the original model are not yet measured.
 |---|---|
 | `gemma4_12b_it_qat_q4_0.safetensors` | Weights |
 | `gemma4_12b_it_qat_drafter_int6_head.safetensors` | Draft model, which makes replies faster where it fits on the GPU beside the model |
+| `gemma4_12b_it_qat_image_bf16.safetensors` | Image weights, which the model reads pictures with |
 | `gemma_tokenizer.bin` | Tokenizer |
 | `mila.json` | What the model is and can do, and each file's checksum |
 | `LICENSE` | Apache License 2.0 |
@@ -61,7 +62,7 @@ the original model are not yet measured.
 The weights are Q4_0: 4-bit values with one FP16 scale per group of 32, the grid Google's quantization-aware
 training used, so the model runs in the format it was trained for. The token table, shared with the output head,
 is stored as 6-bit values with one FP16 scale per group of 32. Norms stay BF16. The draft model is Google's own for this
-model, in BF16 with its output head in the same 6-bit form.
+model, in BF16 with its output head in the same 6-bit form. The image weights are BF16.
 
 The file opens in any safetensors reader, but loading it as a model requires Mila; `transformers`, vLLM and
 llama.cpp cannot load it.

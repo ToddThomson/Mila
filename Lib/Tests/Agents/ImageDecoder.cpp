@@ -1,5 +1,5 @@
-// Opening a person's or a tool's picture (Specifications/Agents/Messages.md 4 and 8.3): the pixels HuggingFace's loader gives, the
-// limits checked before anything is unpacked, and a kept copy with none of the photo's details.
+// Opening a person's or a tool's picture (Specifications/Agents/Messages.md 4 and 8.3): the pixels HuggingFace's loader gives, or
+// near them for a JPEG on macOS, the limits checked before anything is unpacked, and a kept copy with none of the photo's details.
 //
 // Pictures/make_pictures.py drew the files and printed the hashes, with Pillow, as transformers' load_image reads them.
 
@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdlib>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -46,6 +47,10 @@ namespace Mila::Tests::Agents
             { "wide-color.png", 97, 61, 0x6637EB20954B547E },
             { "transparent.png", 97, 61, 0x6637EB20954B547E },
             { "palette.png", 97, 61, 0xFC419968BBB52631 },
+            { "few-colors.png", 97, 61, 0xE384C9BD66622945 },
+            { "black-white.png", 97, 61, 0xC5EE692C357723AC },
+            { "grey-transparent.png", 97, 61, 0xC9FEDF25D5395140 },
+            { "deep.png", 97, 61, 0x6637EB20954B547E },
             { "plain.jpg", 97, 61, 0x58D9D2623C4C3DEE },
             { "progressive.jpg", 97, 61, 0x58D9D2623C4C3DEE },
             { "wide-color.jpg", 97, 61, 0x58D9D2623C4C3DEE },
@@ -116,6 +121,67 @@ namespace Mila::Tests::Agents
             return {};
         }
 
+#ifdef __APPLE__
+        /// How far macOS's reader of JPEGs may be from HuggingFace's, in levels of 255: it is another decoder, and its values are near
+        /// and not equal (Messages.md 4.2).
+        struct Nearness
+        {
+            double mean;
+            int largest;
+        };
+
+        /// Measured on macOS 27.2.1: 1.10 and 57 in color, whose halved color resolution each reader restores its own way, and at most
+        /// 1 in grey and in a print color, which halve nothing.
+        constexpr Nearness kColorJpeg{ 1.5, 64 };
+        constexpr Nearness kWholeJpeg{ 0.2, 2 };
+
+        /// The turn each of kPictures' JPEGs was saved with.
+        int turnOf( std::string_view file )
+        {
+            return file == "photo.jpg" ? 6 : file.starts_with( "turn-" ) ? file[ 5 ] - '0' : 1;
+        }
+
+        void expectNearHuggingFaces( const DecodedImage& decoded, std::string_view file )
+        {
+            const bool whole = file == "grey.jpg" || file == "print.jpg";
+            const Nearness allowed = whole ? kWholeJpeg : kColorJpeg;
+            const DecodedImage read = decodeImage( openImage( pathOf( file == "grey.jpg" ? "grey-jpg-read.png" : file == "print.jpg" ? "print-jpg-read.png"
+                : "plain-jpg-read.png" ) ) );
+            const int turn = turnOf( file );
+            const dim_t right = read.width() - 1;
+            const dim_t bottom = read.height() - 1;
+            double sum = 0.0;
+            int largest = 0;
+
+            ASSERT_EQ( decoded.pixels().size(), read.pixels().size() );
+
+            for ( dim_t y = 0; y < decoded.height(); ++y )
+            {
+                for ( dim_t x = 0; x < decoded.width(); ++x )
+                {
+                    // Where the upright pixel is in the picture as it was stored.
+                    const dim_t across = turn >= 5 ? y : x;
+                    const dim_t down = turn >= 5 ? x : y;
+                    const dim_t from_x = turn == 2 || turn == 3 || turn == 7 || turn == 8 ? right - across : across;
+                    const dim_t from_y = turn == 3 || turn == 4 || turn == 6 || turn == 7 ? bottom - down : down;
+
+                    for ( dim_t color = 0; color < 3; ++color )
+                    {
+                        const int difference = std::abs( int{ decoded.pixels()[ static_cast<std::size_t>( ( y * decoded.width() + x ) * 3 + color ) ] }
+                            - int{ read.pixels()[ static_cast<std::size_t>( ( from_y * read.width() + from_x ) * 3 + color ) ] } );
+                        sum += difference;
+                        largest = std::max( largest, difference );
+                    }
+                }
+            }
+
+            const double mean = sum / static_cast<double>( read.pixels().size() );
+            std::cout << "[ JPEG ] " << file << " differs from HuggingFace's by " << mean << " of 255 on average, " << largest << " at most\n";
+            EXPECT_LE( mean, allowed.mean );
+            EXPECT_LE( largest, allowed.largest );
+        }
+#endif
+
         /// A WebP or HEIC, or nothing where this computer has no reader for it.
         std::optional<ImageContent> openWhereRead( std::string_view file )
         {
@@ -132,9 +198,9 @@ namespace Mila::Tests::Agents
         }
     }
 
-    TEST( ImageDecoderTests, EveryValueIsHuggingFacesLoaders )
+    TEST( ImageDecoderTests, TheValuesAreHuggingFacesLoaders )
     {
-#ifndef _WIN32
+#if !defined( _WIN32 ) && !defined( __APPLE__ )
         GTEST_SKIP() << "This system's decoder is not written.";
 #endif
 
@@ -149,13 +215,22 @@ namespace Mila::Tests::Agents
             EXPECT_EQ( image.height, expected.height );
             EXPECT_EQ( decoded.width(), expected.width );
             EXPECT_EQ( decoded.height(), expected.height );
+
+#ifdef __APPLE__
+            if ( expected.file.ends_with( ".jpg" ) )
+            {
+                expectNearHuggingFaces( decoded, expected.file );
+                continue;
+            }
+#endif
+
             EXPECT_EQ( hashOf( decoded ), expected.hash );
         }
     }
 
     TEST( ImageDecoderTests, WebP_IsTurnedAndIsHuggingFaces )
     {
-#ifndef _WIN32
+#if !defined( _WIN32 ) && !defined( __APPLE__ )
         GTEST_SKIP() << "This system's decoder is not written.";
 #endif
         const std::optional<ImageContent> image = openWhereRead( "photo.webp" );
@@ -171,7 +246,7 @@ namespace Mila::Tests::Agents
 
     TEST( ImageDecoderTests, Heic_IsTurnedOnce )
     {
-#ifndef _WIN32
+#if !defined( _WIN32 ) && !defined( __APPLE__ )
         GTEST_SKIP() << "This system's decoder is not written.";
 #endif
         const std::optional<ImageContent> image = openWhereRead( "photo.heic" );
@@ -228,7 +303,7 @@ namespace Mila::Tests::Agents
 
     TEST( ImageDecoderTests, APictureTooLarge_IsRefusedByItsHeader )
     {
-#ifndef _WIN32
+#if !defined( _WIN32 ) && !defined( __APPLE__ )
         GTEST_SKIP() << "This system's decoder is not written.";
 #endif
         EXPECT_EQ( refusalOf( [] { return openImage( pathOf( "map.png" ) ); } ),
@@ -248,7 +323,7 @@ namespace Mila::Tests::Agents
 
     TEST( ImageDecoderTests, ADamagedPicture_IsRefusedOrShownInPart_AndNeverEndsTheProgram )
     {
-#ifndef _WIN32
+#if !defined( _WIN32 ) && !defined( __APPLE__ )
         GTEST_SKIP() << "This system's decoder is not written.";
 #endif
         for ( const Expected& expected : kPictures )
@@ -269,7 +344,7 @@ namespace Mila::Tests::Agents
 
     TEST( ImageDetailsTests, TheKeptCopy_HasNoneOfThePhotosDetails_AndTheSamePicture )
     {
-#ifndef _WIN32
+#if !defined( _WIN32 ) && !defined( __APPLE__ )
         GTEST_SKIP() << "This system's decoder is not written.";
 #endif
         for ( const std::string_view file : { "photo.jpg", "photo.png", "photo.webp", "photo.heic", "turn-3.jpg", "turn-5.jpg" } )
@@ -300,7 +375,7 @@ namespace Mila::Tests::Agents
 
     TEST( ImageDetailsTests, TheColorProfile_IsKept )
     {
-#ifndef _WIN32
+#if !defined( _WIN32 ) && !defined( __APPLE__ )
         GTEST_SKIP() << "This system's decoder is not written.";
 #endif
         EXPECT_TRUE( holds( withoutDetails( openImage( pathOf( "photo.jpg" ) ) ), "ICC_PROFILE" ) );

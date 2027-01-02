@@ -31,7 +31,7 @@ namespace Mila::Assistant::Tests
 
     TEST( AttachedPicturesTests, APictureIsHeldUntilItIsTakenOut )
     {
-#ifndef _WIN32
+#if !defined( _WIN32 ) && !defined( __APPLE__ )
         GTEST_SKIP() << "This system takes no pictures yet.";
 #endif
         AttachedPictures attached;
@@ -52,7 +52,7 @@ namespace Mila::Assistant::Tests
 
     TEST( AttachedPicturesTests, WhatThePageCallsTyped_CountsAsPasted )
     {
-#ifndef _WIN32
+#if !defined( _WIN32 ) && !defined( __APPLE__ )
         GTEST_SKIP() << "This system takes no pictures yet.";
 #endif
         AttachedPictures attached;
@@ -62,7 +62,7 @@ namespace Mila::Assistant::Tests
 
     TEST( AttachedPicturesTests, ARefusal_SaysWhichPictureAndWhy )
     {
-#ifndef _WIN32
+#if !defined( _WIN32 ) && !defined( __APPLE__ )
         GTEST_SKIP() << "This system takes no pictures yet.";
 #endif
         AttachedPictures attached;
@@ -84,6 +84,15 @@ namespace Mila::Assistant::Tests
     TEST( AttachedPicturesTests, AFileOnANetworkDrive_IsNotTouched )
     {
         const auto why = whyFileIsElsewhere( L"\\\\no-such-server.invalid\\share\\photo.jpg", "photo.jpg" );
+        ASSERT_TRUE( why.has_value() );
+        EXPECT_EQ( *why, "photo.jpg is on a network drive. Copy it to this computer, then attach it." );
+        EXPECT_FALSE( whyFileIsElsewhere( pathOf( "plain.png" ), "plain.png" ).has_value() );
+    }
+#elif defined( __APPLE__ )
+    // Where macOS mounts home folders from a network, which is there on a Mac with none and is not a drive of its own.
+    TEST( AttachedPicturesTests, AFileOnANetworkDrive_IsNotOpened )
+    {
+        const auto why = whyFileIsElsewhere( "/System/Volumes/Data/home", "photo.jpg" );
         ASSERT_TRUE( why.has_value() );
         EXPECT_EQ( *why, "photo.jpg is on a network drive. Copy it to this computer, then attach it." );
         EXPECT_FALSE( whyFileIsElsewhere( pathOf( "plain.png" ), "plain.png" ).has_value() );

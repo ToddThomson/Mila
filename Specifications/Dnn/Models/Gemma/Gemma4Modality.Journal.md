@@ -172,3 +172,17 @@ Then the mask, the same body of kernel code with a different answer to one quest
 lighthouse and gave HuggingFace's sentence, word for word, then did it again for the whole picture.
 
 It cannot open the picture's file yet. That needs macOS's own decoder, and it comes next to this and not inside it.
+
+## 2027-01-02: a Mac opens the picture
+
+macOS has a picture decoder of its own, and the question was whether to trust it with everything. PNG and WebP came out as HuggingFace has them, every value. JPEG did not: a color here and there a little off, most at a hard
+edge. There was a library that would have matched exactly, and we chose the Mac's own, with nothing added to carry and keep safe. So the rule that pixels are HuggingFace's on every machine gained its one exception, written down
+where the rule is.
+
+Then we asked the 12B what it made of the difference. Eight JPEGs, two questions each, once with the Mac's pixels and once with HuggingFace's. Fourteen replies were the same to the last token. In one of the other two a ferry sign
+went from "this image is" to "this image shows".
+
+The system had its surprises. Asked the size of a picture forty thousand pixels on a side, it answered zero by zero. Given a JPEG made for print, it handed over the inks as their opposites, and said so in a place we had not looked.
+
+The same day the package got its image file, and Mila Assistant was opened on the Mac. It was shown the harbour, a ferry sign, a bar chart as an iPhone would save it, and a patch of colored squares. It gave the sailing times and the
+child's fare, and said the plums had the most.

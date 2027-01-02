@@ -81,15 +81,34 @@ def main():
         source.save(encoded, "JPEG", quality=90, exif=details(6), xmp=XMP, comment=b"PlantedComment", icc_profile=wide_profile())
         file.write(encoded.getvalue() + b"PlantedVideo" * 8)
 
-    # A header that says 40,000 x 40,000, and nothing behind it worth unpacking.
     def chunk(name, content):
         return struct.pack(">I", len(content)) + name + content + struct.pack(">I", zlib.crc32(name + content))
 
+    # The other ways a PNG stores its colors: 4 bits each of 16, black and white alone, grey with transparency, and 16 bits
+    # a color, whose lower 8 are not the upper 8.
+    source.quantize(16).save("few-colors.png", bits=4)
+    source.convert("1").save("black-white.png")
+    Image.merge("LA", (source.convert("L"), Image.linear_gradient("L").resize(source.size))).save("grey-transparent.png")
+
+    with open("deep.png", "wb") as file:
+        row = WIDTH * 3
+        stored = source.tobytes()
+        rows = b"".join(b"\0" + b"".join(bytes((value, 77)) for value in stored[y * row:(y + 1) * row]) for y in range(HEIGHT))
+        file.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", WIDTH, HEIGHT, 16, 2, 0, 0, 0))
+                   + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+    # What HuggingFace's loader reads from the three JPEGs that are not one another turned, for a decoder that is near it and
+    # not equal to it.
+    for name in ["plain", "grey", "print"]:
+        Image.open(f"{name}.jpg").convert("RGB").save(f"{name}-jpg-read.png")
+
+    # A header that says 40,000 x 40,000, and nothing behind it worth unpacking.
     with open("map.png", "wb") as file:
         file.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 40000, 40000, 8, 2, 0, 0, 0))
                    + chunk(b"IDAT", zlib.compress(b"\0" * 64)) + chunk(b"IEND", b""))
 
-    for name in ["plain.png", "wide-color.png", "transparent.png", "palette.png", "plain.jpg", "progressive.jpg", "wide-color.jpg",
+    for name in ["plain.png", "wide-color.png", "transparent.png", "palette.png", "few-colors.png", "black-white.png",
+                 "grey-transparent.png", "deep.png", "plain.jpg", "progressive.jpg", "wide-color.jpg",
                  "grey.jpg", "print.jpg", *[f"turn-{orientation}.jpg" for orientation in range(2, 9)], "photo.png", "photo.webp", "photo.jpg",
                  "photo.heic"]:
         read = ImageOps.exif_transpose(Image.open(name)).convert("RGB")

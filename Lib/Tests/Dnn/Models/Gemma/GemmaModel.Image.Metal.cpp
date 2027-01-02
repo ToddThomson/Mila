@@ -97,26 +97,8 @@ namespace Mila::Tests::Dnn::Models::Gemma12b
         expectATextModelToRefuseAPicture<GemmaFp16>( Device::Metal( 0 ) );
     }
 
-    // The harbour picture whole, from the pixels HuggingFace's processor made of its file: macOS's picture decoder is not written.
-    TEST_F( GemmaImageHuggingFaceMetalTests, AWholePicturesReplyIsHuggingFaces )
+    TEST_F( GemmaImageHuggingFaceMetalTests, AFilesReplyIsHuggingFaces )
     {
-        const fs::path reference = weightsPath().parent_path() / "gemma4_12b_it_q4_0_whole_picture_reference.safetensors";
-
-        if ( !fs::exists( reference ) )
-        {
-            GTEST_SKIP() << "Needs " << reference.string();
-        }
-
-        Request request;
-        request.withContextLength( kContext ).withWeightQuantization( WeightQuantization::Q4_0 )
-            .withAllowedDevices( Device::Metal( 0 ) ).withImageWeights( imageWeightsPath() );
-        auto planned = GemmaFp16::planDeployment( weightsPath(), request );
-        ASSERT_TRUE( planned );
-        auto model = GemmaFp16::load( weightsPath(), planned->best() );
-
-        auto expected = HuggingFaceReference::valuesIn<std::int32_t>( reference, "reply" );
-        std::erase( expected, 106 );
-        EXPECT_EQ( replyTo( *model, HuggingFaceReference::valuesIn<std::int32_t>( reference, "chat.prompt" ),
-            std::vector{ referenceImage( reference ) }, 40 ), expected );
+        expectAFilesReplyToBeHuggingFaces<GemmaFp16>( Device::Metal( 0 ) );
     }
 }

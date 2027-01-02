@@ -113,14 +113,6 @@ namespace Mila::Agents
             return opened;
         }
 
-        /// a * b / 255 as Pillow rounds it.
-        int scaled( int a, int b ) noexcept
-        {
-            const int product = a * b + 128;
-
-            return ( ( product >> 8 ) + product ) >> 8;
-        }
-
         /// How a row in one of WIC's formats becomes red, green and blue.
         struct RowFormat
         {
@@ -133,15 +125,7 @@ namespace Mila::Agents
         RowFormat rowFormatFor( const WICPixelFormatGUID& stored ) noexcept
         {
             if ( stored == GUID_WICPixelFormat32bppCMYK )
-            {
-                return { stored, 4, []( const std::uint8_t* in, std::uint8_t* out )
-                    {
-                        const int light = 255 - in[ 3 ];
-
-                        for ( int color = 0; color < 3; ++color )
-                            out[ color ] = static_cast<std::uint8_t>( std::clamp( light - scaled( in[ color ], light ), 0, 255 ) );
-                    } };
-            }
+                return { stored, 4, []( const std::uint8_t* in, std::uint8_t* out ) { convertInks( in, out ); } };
 
             // The upper 8 bits of 16, the second byte of each value.
             if ( stored == GUID_WICPixelFormat16bppGray )

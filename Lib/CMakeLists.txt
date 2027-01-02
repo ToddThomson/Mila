@@ -1459,12 +1459,15 @@ target_sources(Mila
 # ----------------------------------------------------------------------------
 # Mila::Agents -- the system's picture decoder (Messages.md 4)
 #
-# Windows' own. macOS's (ImageIO) and Linux's (libjpeg-turbo and libpng) are not written: until they are, a picture is
-# refused there by name.
+# Windows' own and macOS's own. Linux's (libjpeg-turbo and libpng) is not written: until it is, a picture is refused there
+# by name.
 # ----------------------------------------------------------------------------
 if(WIN32)
     target_sources(Mila PRIVATE "Src/Agents/Images/Implementation/ImageDecoder.Windows.cpp")
     target_link_libraries(Mila PRIVATE ole32 windowscodecs)
+elseif(APPLE)
+    target_sources(Mila PRIVATE "Src/Agents/Images/Implementation/ImageDecoder.Apple.cpp")
+    target_link_libraries(Mila PRIVATE "-framework CoreFoundation" "-framework CoreGraphics" "-framework ImageIO")
 else()
     target_sources(Mila PRIVATE "Src/Agents/Images/Implementation/ImageDecoder.Absent.cpp")
 endif()

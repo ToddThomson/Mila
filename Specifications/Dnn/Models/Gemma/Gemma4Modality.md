@@ -5,7 +5,7 @@ an image reaches the model from every application.
 
 *Status: design, 2026-10-04; on CUDA the 12B reads a picture from its file, through the library, `Mila::Agents` and Mila Assistant
 (`0.21.0-dev+237`), and the 26B-A4B reads one through its vision tower, whose weights wait in host memory where the card has no room for them (`0.21.0-dev+251`, 4.1). Its package on the local hub carries the image file.
-On Metal the 12B reads a prepared picture as HuggingFace does (`0.21.0-dev+252`); macOS's and Linux's picture decoders, the 26B's tower on Metal, Chat, the inference server and the 12B's package are left. Everything here is built on CUDA and on
+On Metal the 12B reads a picture from its file as HuggingFace does (`0.21.0-dev+253`); Linux's picture decoder, the 26B's tower on Metal, Chat and the inference server are left. The 12B's package on the local hub carries its image file. Everything here is built on CUDA and on
 Metal. **Images are v0.21.0's**, in every application, for every model that accepts them (5.7, decided 2026-12-27). **Video
 is the last work of v0.21.0**, done only if everything else is finished (5.8), and **audio is v0.22.0's** (both decided
 2026-12-28). Section 1 answers the two questions that sized Gemma's image path, which closed their BACKLOG entry; the work
@@ -396,9 +396,9 @@ patches span two frames (`../Qwen4/Qwen4-MoE.md` 2.1). The 26B-A4B accepts video
 1. **The mask**, across every prefill path, on synthetic runs; no weights involved. Built on CUDA and on Metal.
 2. **The 12B's image path:** converter and the package's image file, embedder, placement, the prompt with media, prefix reuse by
    content. Parity, then token for token. Built on CUDA (`0.21.0-dev+237`), the package's file through the store and the handle included, and on Metal
-   (`0.21.0-dev+252`) from a prepared picture. Left: the picture decoders of macOS and Linux, without which a file is refused there by name, and
-   the image file in the published package.
-3. **The applications:** images in a `Mila::Agents` message and Mila Assistant's attachments, built on Windows (`0.21.0-dev+237`); then Chat's `/image`, the
+   (`0.21.0-dev+252`), there from the picture's file since `0.21.0-dev+253`. The package on the local hub carries the image
+   file since `0.21.0-dev+253`. Left: Linux's picture decoder, without which a file is refused there by name.
+3. **The applications:** images in a `Mila::Agents` message and Mila Assistant's attachments, built on Windows (`0.21.0-dev+237`) and run on macOS (`0.21.0-dev+253`); then Chat's `/image`, the
    binding and the inference server, once their decoder is contained (`../../../Agents/Messages.md` 4.4).
 4. **The 26B's tower.** Committed to v0.21.0 (decided 2026-12-27; it was the first work to drain). Built on CUDA in the library (`0.21.0-dev+238`), and since `0.21.0-dev+251` with the tower in host memory,
    computing in the decoder's workspace, the planner choosing between the two (`../../../Deployment/Deployment.md` 2.2), and the image file in the package on the local hub. On Linux, in WSL on the RTX 5060 Ti, the tower gives the same bits from both places,

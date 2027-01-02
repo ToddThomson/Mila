@@ -151,39 +151,12 @@ namespace Mila::Tests::Dnn::Models::Gemma12b
         expectHuggingFacesReplyAndReuse<GemmaBf16>( Device::Cuda( 0 ) );
     }
 
-    // The picture as an application gives it, a file: opened, decoded, resized and asked about, against HuggingFace's
-    // processor and reply for the same file (hf_gemma4_12b_image_prompt_reference.py --whole).
     TEST_F( GemmaImageHuggingFaceCudaTests, AFilesReplyIsHuggingFaces )
     {
-#ifndef _WIN32
+#if !defined( _WIN32 ) && !defined( __APPLE__ )
         GTEST_SKIP() << "This system decodes no pictures yet.";
 #endif
-        const fs::path reference = weightsPath().parent_path() / "gemma4_12b_it_q4_0_whole_picture_reference.safetensors";
-        const fs::path file = weightsPath().parent_path().parent_path().parent_path().parent_path() / "Apps" / "Assistant" / "Ui" / "mock" / "harbour-at-dusk.png";
-
-        if ( !fs::exists( reference ) )
-        {
-            GTEST_SKIP() << "Needs " << reference.string();
-        }
-
-        const PreparedImage image = Mila::Dnn::Gemma::prepareImage( Mila::Agents::decodeImage( Mila::Agents::openImage( file ) ) );
-        const auto grid = HuggingFaceReference::valuesIn<std::int32_t>( reference, "grid" );
-        const auto pixels = HuggingFaceReference::valuesIn<std::uint8_t>( reference, "pixels" );
-
-        ASSERT_EQ( image.columns(), grid[ 0 ] );
-        ASSERT_EQ( image.rows(), grid[ 1 ] );
-        EXPECT_TRUE( std::ranges::equal( image.pixels(), pixels ) ) << "a pixel differs from HuggingFace's resize";
-
-        Request request;
-        request.withContextLength( kContext ).withWeightQuantization( WeightQuantization::Q4_0 )
-            .withAllowedDevices( Device::Cuda( 0 ) ).withImageWeights( imageWeightsPath() );
-        auto planned = GemmaBf16::planDeployment( weightsPath(), request );
-        ASSERT_TRUE( planned );
-        auto model = GemmaBf16::load( weightsPath(), planned->best() );
-
-        auto expected = HuggingFaceReference::valuesIn<std::int32_t>( reference, "reply" );
-        std::erase( expected, 106 );
-        EXPECT_EQ( replyTo( *model, HuggingFaceReference::valuesIn<std::int32_t>( reference, "chat.prompt" ), std::vector{ image }, 40 ), expected );
+        expectAFilesReplyToBeHuggingFaces<GemmaBf16>( Device::Cuda( 0 ) );
     }
 
     // The 12B's image embedder is a few megabytes with no tower to wait in host memory.

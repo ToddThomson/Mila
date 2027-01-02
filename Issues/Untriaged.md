@@ -26,13 +26,6 @@ Word: *secure*. MXC on Linux uses bubblewrap, which makes a user namespace, and 
 is contained. To measure: MXC's run in the server's image as `run-mis.sh` starts it, then with the least loosening that lets it run, and what that
 loosening gives away. Found while designing the contained decoder.
 
-## Whether ImageIO decodes a picture inside the Mac's container is not known
-
-`Specifications/Agents/Messages.md` 4.4 @ f54a6bb3
-
-Word: *secure*. Windows' decoders were checked inside MXC and work. ImageIO under Seatbelt was not: HEIC may use a system service the profile refuses. The same check, before
-the Mac's decoder is built. Found while designing the contained decoder.
-
 ## Beside a program that holds pinned memory on two cards, a second program is told less is left than there is
 
 `Lib/Src/Dnn/Compute/Devices/Cuda/Implementation/CudaPinnableHostMemory.cpp` (`readPinnableHostMemory`), `Specifications/Deployment/Deployment.md` 3.7 @ 23099843

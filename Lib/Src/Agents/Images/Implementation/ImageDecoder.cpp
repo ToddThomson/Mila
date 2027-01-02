@@ -104,6 +104,14 @@ namespace Mila::Agents
             return size;
         }
 
+        /// a * b / 255 as Pillow rounds it.
+        int scaled( int a, int b ) noexcept
+        {
+            const int product = a * b + 128;
+
+            return ( ( product >> 8 ) + product ) >> 8;
+        }
+
         /// The pixels turned as the file's orientation asks.
         std::vector<std::uint8_t> turned( std::vector<std::uint8_t> pixels, const StoredSize& size, int orientation )
         {
@@ -145,13 +153,21 @@ namespace Mila::Agents
         DecodedImage decoded( std::span<const std::uint8_t> file, Format format, std::string_view name )
         {
             const StoredSize size = checkedSize( file, format, name );
-            const int orientation = orientationOf( file, format );
+            const int orientation = format == Format::Heic ? size.heic_turn : orientationOf( file, format );
             std::vector<std::uint8_t> pixels = turned(
                 fromDecoder( name, [&] { return decodeStored( file, format, size ); } ), size, orientation );
 
             return orientation >= 5 ? DecodedImage( size.height, size.width, std::move( pixels ) )
                 : DecodedImage( size.width, size.height, std::move( pixels ) );
         }
+    }
+
+    void convertInks( const std::uint8_t* inks, std::uint8_t* colors ) noexcept
+    {
+        const int light = 255 - inks[ 3 ];
+
+        for ( int color = 0; color < 3; ++color )
+            colors[ color ] = static_cast<std::uint8_t>( std::clamp( light - scaled( inks[ color ], light ), 0, 255 ) );
     }
 
     ImageContent openImage( const std::filesystem::path& file, std::optional<std::string> known_as )

@@ -2,7 +2,7 @@
  * @file Assistant.FilePlace.Windows.ixx
  * @brief Whether a file the person attaches is on this computer, asked of Windows without opening it.
  *
- * One of two candidate files for Assistant.FilePlace; CMake compiles this one on Windows.
+ * One of three candidate files for Assistant.FilePlace; CMake compiles this one on Windows.
  */
 
 module;

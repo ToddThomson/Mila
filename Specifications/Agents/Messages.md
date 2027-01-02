@@ -4,7 +4,7 @@ What a message holds: text and pictures now, video and audio later. How a pictur
 the model, and how it is kept with the conversation.
 
 **Status:** built for Gemma 4 12B and Qwen 4 35B-A3B on Windows with CUDA, from the message to Mila Assistant, with the picture
-decoded in the session's own process; section 13 says what is built, where it differs, and what is left. Section 9 holds the
+decoded in the session's own process, and for Gemma 4 12B on macOS the same. Section 13 says what is built, where it differs, and what is left. Section 9 holds the
 design against *local*, *private*, *safe* and *secure*, and says which of them is shown. The open points are in section 12.
 
 ---
@@ -95,18 +95,23 @@ file of 190 KB that unpacks to 4.8 GB gave its size in 28 ms and 5 MB of memory.
 - **On Linux a JPEG of more than 100 passes is refused.** A small progressive JPEG can hold thousands of passes, each of
   which costs time. 100 is the higher of the limits libjpeg-turbo sets in its own fuzz tests. Windows and macOS offer no such
   setting, so there the pixel limit alone bounds the work.
+- **On macOS a PNG's size is read from its own header by Mila.** ImageIO gives 0 x 0 for one it finds too large, which would be
+  refused as damaged and not as too large.
 
 The refusal says what is wrong and what to do: *"map.png is 40,000 x 40,000 pixels, which is too large to open. Make it smaller
 and attach it again."*
 
 ### 4.2 The pixels are HuggingFace's
 
-The rule is what HuggingFace's loader gives the model, the same on each platform.
+The rule is what HuggingFace's loader gives the model, the same on each platform, **with one exception: a JPEG on macOS is near
+it and not equal** (*decided* 2027-01-02). macOS's own decoder is used for every format, with no library of Mila's beside it, and
+its JPEG values are its own.
 
 - **A color profile is ignored.** The loader keeps the file's stored values and never converts them. So an iPhone's
   wide-color photo is read as if it were ordinary sRGB, slightly less vivid than on the phone, and that is what the
-  models were given. Windows is told to ignore the profile. macOS converts by default, so there the picture is drawn in its
-  own color space, which leaves its values as they are.
+  models were given. Windows is told to ignore the profile. On macOS the pixels are taken as ImageIO stores them and never
+  drawn, since drawing converts their colors and blends their transparency. Only a layout that is not whole bytes a color, such
+  as a HEIC of 10 bits, is drawn, in its own color space.
 - **A picture is turned upright** by its orientation tag. *HuggingFace's versions differ:* transformers 5.12.1, which made
   Mila's references, leaves a JPEG given by its path on its side; 5.27.1 turns it, and says in its source that it was changed
   to match the older loader. Mila turns it.
@@ -129,10 +134,32 @@ transformers 5.12.1, 5.27.1's own function, and Pillow 13.0:
 - **HEIC has no HuggingFace reference:** its loader reads one only with a plugin. Against the `pillow-heif` plugin
   Windows differs by 2.6 levels of 255 on average on one file and 6.3 on a turned one, where part of the difference is a shift
   of a pixel at an odd-sized edge. Windows turns a HEIC itself, so it is not turned twice.
-- *Not measured:* macOS, libpng on Linux, and a photo from a real phone.
+- *Not measured:* libpng on Linux, and a photo from a real phone.
 
-**Mila's decoder,** `Agents/Images/ImageDecoder`, holds to this on Windows (`Lib/Tests/Agents/ImageDecoder.cpp`): the PNG and JPEG kinds
-above against recorded HuggingFace values, and a HEIC turned upright, told from its seven other orientations.
+**macOS, measured 2027-01-02** on macOS 27.2.1, an M1 Pro, through Mila's decoder, against Pillow 13.0:
+
+| Files | macOS against HuggingFace |
+|---|---|
+| PNG (plain, palettes of 2, 4, 16 and 60 colors, black and white, grey, transparent, gamma, 16-bit color, wide-color profile), WebP (lossy, lossless, transparent, animated) | every value equal |
+| JPEG, 4:2:0, a small test picture of hard edges | 1.10 of 255 on average, 57 at most |
+| JPEG, 4:4:4 | 0.21 on average, 3 at most |
+| JPEG, grey and CMYK | under 0.07 on average, 1 at most |
+| HEIC, 8 and 10 bits, against the `pillow-heif` plugin | 0.58 on average, 2 at most |
+
+- **A JPEG's values also depend on where it is decoded.** A 12-megapixel one differed by 0.7 on average between a program outside
+  a container and one inside. Outside, macOS appears to use the chip's own JPEG decoder, which the container refuses.
+- **What the difference does to an answer:** Gemma 4 12B on the M1 Pro, greedy, was asked two questions about each of eight JPEGs
+  of 960 x 640 (four pictures, at quality 90 and 60), once with macOS's pixels and once with HuggingFace's. 14 of 16 replies were the same token for
+  token. The other two, both at quality 60, said the same of the picture in slightly different words.
+- **The harbour picture's PNG** gets HuggingFace's reply, token for token.
+- A 12-megapixel HEIC opens in 0.28 s and a 48-megapixel one in 0.50 s, each decoded twice as 4 does.
+- ImageIO leaves a HEIC as it is stored and says its turn, and Mila turns it; Windows turns it itself.
+- On the tests' own HEIC, turned and with odd sides, macOS is 9.8 of 255 on average from the picture it was made from and Windows 29.6, which would fit
+  the shift of a pixel noted above being Windows' own. *Not traced.*
+
+**Mila's decoder,** `Agents/Images/ImageDecoder`, holds to this on Windows and macOS (`Lib/Tests/Agents/ImageDecoder.cpp`): the PNG and JPEG
+kinds above against recorded HuggingFace values, a JPEG on macOS within a limit set from the table, and a HEIC turned upright, told
+from its seven other orientations. On macOS ImageIO is allowed only the format the file's first bytes name.
 
 ### 4.3 The Linux wheel
 
@@ -172,7 +199,7 @@ can reach nothing.
 | | What is there | What is missing |
 |---|---|---|
 | Windows | MXC's process container, built and in use for commands. **Windows' own decoders work inside it** (below) | It runs on Windows 11 24H2 or later with the updates of `ContainedPrograms.md` 4.10, which only 26H2 has been tried for. **On anything older there are no pictures** |
-| macOS | MXC through Seatbelt, built and in use for commands | *Not measured:* whether ImageIO works inside it. HEIC decoding may call a system service the profile would have to allow |
+| macOS | MXC through Seatbelt, built and in use for commands | **ImageIO works inside it** (below). A HEIC needs two permissions |
 | Linux | MXC's library for Linux is in `Lib/Deps/mxc`; its bubblewrap container was measured in WSL at v1.0.1 (`../Notebooks/MxcConformance.md`) | Mila's own Linux container is not built (below) |
 
 **On all three** a program run through the grant takes no input today, and at most 64 KB of its output is kept
@@ -190,6 +217,17 @@ its own.
 - **It needs windows allowed.** With MXC's `ui.disable` the program does not start. A program allowed windows can read the
   screen, so the decoder runs on a desktop of Mila's own, as commands do (`ContainedPrograms.md` 4.4).
 - *Not measured:* sending the pixels back, which the check only summed; and any Windows before 26H2.
+
+**macOS, checked 2027-01-02** on macOS 27.2.1 with MXC 1.3.0. A small program, not Mila's code, read a picture from its input,
+decoded it with ImageIO and wrote the pixels to its output, first outside and then inside a container with no network, no folder it
+could write and none to read but its own.
+
+- **PNG, WebP and JPEG decode inside it,** PNG and WebP to the same pixels as outside. A large JPEG's differ as 4.2 says.
+- **HEIC fails until two things are allowed:** the service `com.apple.coremedia.videodecoder` (`seatbelt.extraMachLookups`) and the
+  driver client `IOSurfaceRootUserClient` (`seatbelt.customIoKits.allow`). With the first alone it still fails. With both, pictures of 12 and 48
+  megapixels decode. They widen what a flaw could reach, so they are to be given for a HEIC and for no other format.
+- **It could not** open a file of the person's, write to the temporary folder or connect to the computer itself; outside it did all three.
+- **The container adds about 16 ms** to each picture.
 
 **What Linux needs:**
 
@@ -317,6 +355,8 @@ what was pasted. Built, for text a person pastes; words in a picture are not loo
 - **A file that is not on this computer is not opened.** Opening one that OneDrive or iCloud keeps online, or one on a network
   drive, makes the system fetch it. The session asks the system first, before the page makes a preview, and refuses: *"photo.jpg
   is still in OneDrive. Download it, then attach it."*
+  - On Windows and macOS this is built. macOS says so of a file by its flags (`SF_DATALESS`) and its drive, and while it is asked, the
+    session's thread is barred from fetching one. *Not tried:* a file that iCloud does keep online, since the Mac it was built on has none.
 - *To be checked in the window on each platform before it is built:* what a drag from Safari, Chrome, Edge and Firefox
   carries. Electron's documentation covers a file with no path, and neither it nor MDN says what such a drag holds.
 - **A paste with text and a picture** pastes the text. A program that copies cells or a paragraph often adds a
@@ -460,7 +500,7 @@ Beside those of section 9:
   after.
 - **Pixels:** the files of 4.2 against values recorded from HuggingFace, on Windows, macOS and Linux.
 - **A real iPhone photo,** portrait, as a JPEG and as the phone's own HEIC. The JPEG must equal HuggingFace's pixels; the HEIC is
-  compared with the plugin and the difference recorded. Each one's kept copy holds none of its details. The photo is a person's own and is not put in the repository, whose
+  compared with the plugin and the difference recorded. On macOS the JPEG is held to 4.2's limit. Each one's kept copy holds none of its details. The photo is a person's own and is not put in the repository, whose
   tests use a drawn picture with the same profile and orientation.
 - **Refusals:** too many pixels, a file cut short, a wrong name, a format with no reader, details that cannot be found and blanked, a
   computer where MXC cannot run, each by its message.
@@ -482,13 +522,19 @@ pastes or attaches is outside content (5.1); decoding is contained by MXC before
 
 ## 13. As built
 
-On Windows with CUDA, for Gemma 4 12B at `0.21.0-dev+237` and Qwen 4 35B-A3B at `0.21.0-dev+241`.
+On Windows with CUDA, for Gemma 4 12B at `0.21.0-dev+237` and Qwen 4 35B-A3B at `0.21.0-dev+241`; on macOS, for Gemma 4 12B at
+`0.21.0-dev+253`.
+
+**On macOS, in the window** with the real session, from the package on the local hub, 2027-01-02 on an M1 Pro: a PNG, a JPEG, a HEIC
+and a WebP were attached as files in one chat and each answered rightly, the words of a sign and the numbers of a chart among them. A
+picture too large and a file that is no picture were refused in words. The chat kept the four. *Not tried there:* a paste or a drag by hand.
+A picture adds about 2 s to the first reply's wait, which is 31 s without one (`../../Issues/Vnext.md`).
 
 | Part | Built | Left |
 |---|---|---|
 | The parts of a message (1, 2) | The library, `Mila::Agents`, Mila Assistant's stored chats | |
 | A picture to the prompt (3) | Gemma 4 12B: HuggingFace's reply token for token from the PNG file itself, on both of Mila's cards. Qwen 4 35B-A3B through its tower, the picture where it stands in a message or a tool's result | Metal; the 26B-A4B in an application; Qwen 4 against HuggingFace token for token |
-| Decoding (4) | Windows, uncontained | macOS and Linux, which refuse every picture by name; the contained decoder on all three |
+| Decoding (4) | Windows and macOS, uncontained | Linux, which refuses every picture by name; the contained decoder on all three |
 | Outside content (5) | The mark, the two lines, whose words an address is, and what waits | The measurement 5.3 asks for |
 | Tools (6), compaction (7) | A tool's picture, opened by the gate; the newest pictures carried | No tool of Mila's returns one yet |
 | Mila Assistant (8) | Attaching, pasting, code, hidden characters, keeping, deleting | The list of 8.2; a HEIC's JPEG (8.4); the drags of 8.1 in each browser |

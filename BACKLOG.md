@@ -60,10 +60,8 @@ fixes a defect, and new work for it goes to `Vnext.md`.
 `in progress` · `gemma` · `mila-src` · `agents` · `apps`
 
 The 12B takes images with no encoder: each 48-pixel patch goes through one small embedder into the decoder. On Windows with CUDA it answers
-about a picture's file as HuggingFace does, through the library, `Mila::Agents` and Mila Assistant. On a Mac the model does too, given a picture already
-decoded. Left: the image file in the published
-package; the decoders of macOS and Linux, without which no program there can open a picture and which come before the package's image file, since
-a Mac plans for pictures as soon as the package has it; then Chat (`/image`), and the inference server's content blocks in both protocols, over the
+about a picture's file as HuggingFace does, through the library, `Mila::Agents` and Mila Assistant. On a Mac it does through the library and Mila Assistant. Its package on the local hub carries the
+image file. Left: Linux's decoder, without which no program there can open a picture; then Chat (`/image`), and the inference server's content blocks in both protocols, over the
 binding, once their decoder is contained. Audio is v0.22.0's.
 
 Gate: embedder parity against HuggingFace, then token for token on an image prompt, on CUDA and on Metal; Mila Assistant, Chat
