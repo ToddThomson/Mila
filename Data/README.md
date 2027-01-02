@@ -24,6 +24,9 @@ Pretrained model weights in Mila binary format. Produced by the converters in `M
 - `Qwen3/` - Qwen 3 variants (Future — the presumptive next release)
 - `Mistral/` - Ministral variants (Future)
 
+### `/TestStore`
+The model store the library's tests read, made of hard links to the files above by `python Lib/Tests/make_test_store.py` — not tracked in git.
+
 ### `/Tools`
 Executables for data processing. Built automatically by the Mila project build.
 - `tokenize.exe` - Tokenizes raw datasets into Mila encoded format

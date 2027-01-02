@@ -40,6 +40,9 @@ Data/Models/**/mila.json
 Data/Hub/
 Data/TestUser/
 
+# The model store the tests read, hard links made by Lib/Tests/make_test_store.py.
+Data/TestStore/
+
 # Visual Studio scratch directory.
 enc_temp_folder/
 

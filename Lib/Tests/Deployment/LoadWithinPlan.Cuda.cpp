@@ -3,8 +3,8 @@
  * @brief A load and the replies after it take no more of the card than the plan priced (Deployment.md G1, the driver's reading).
  *
  * PlanEqualsBuild.Cuda.cpp compares the plan with what the build reports, which cannot see an allocation nobody reports.
- * This compares it with the memory the driver says is gone. Reads installed models from the model store, read only, and
- * skips a model that is not installed or does not fit.
+ * This compares it with what the system says this program holds, or, where it does not say, with the memory that is gone.
+ * Reads installed models from the model store, read only, and skips a model that is not installed or does not fit.
  */
 
 #ifdef _WIN32
@@ -97,7 +97,7 @@ namespace Mila::Tests::Deployment
         }
 
         /// Loads the model by a plan made now and runs it; the most memory taken beyond the plan's price at any stage, or
-        /// nothing when the card has no room for the model.
+        /// nothing when the card has no room for the model, which is the one refusal expected here.
         std::optional<std::ptrdiff_t> mostBeyondThePlan( const std::string& name, const Request& request, const DeviceId& device )
         {
             const auto planned = ModelHandle::planFor( name, request );
@@ -105,6 +105,7 @@ namespace Mila::Tests::Deployment
             if ( !planned )
             {
                 std::cout << planned.error().toString() << '\n';
+                EXPECT_EQ( planned.error().reason(), Refusal::Reason::NoAllowedDeviceFits );
 
                 return std::nullopt;
             }
@@ -121,18 +122,21 @@ namespace Mila::Tests::Deployment
 
             const auto readAfter = [&]( const char* stage )
             {
-                const std::ptrdiff_t beyond = before - static_cast<std::ptrdiff_t>( readFreeDeviceBytes( device ) ) - priced;
-                most = std::max( most, beyond );
+                const std::ptrdiff_t gone = before - static_cast<std::ptrdiff_t>( readFreeDeviceBytes( device ) ) - priced;
+                std::ptrdiff_t beyond = gone;
 
-                std::cout << std::format( "[taken beyond the plan] {:<28} {:8.1f} MiB", stage, toMiB( beyond ) );
+                std::cout << std::format( "[beyond the plan] {:<28} free memory fell {:.1f} MiB", stage, toMiB( gone ) );
 
                 // Free memory falls by what the program takes and by what Windows takes off its budget, and tells neither apart.
                 if ( const std::optional<WindowsBudget> now = readWindowsBudget(); now && budget_before )
                 {
-                    std::cout << std::format( ", of which this program holds {:.1f} and Windows' budget fell {:.1f} to {:.1f}",
-                        toMiB( now->used - budget_before->used - priced ), toMiB( budget_before->budget - now->budget ), toMiB( now->budget ) );
+                    beyond = now->used - budget_before->used - priced;
+
+                    std::cout << std::format( ", this program holds {:.1f}, and Windows' budget fell {:.1f} to {:.1f}",
+                        toMiB( beyond ), toMiB( budget_before->budget - now->budget ), toMiB( now->budget ) );
                 }
 
+                most = std::max( most, beyond );
                 std::cout << std::endl;
             };
 
@@ -236,8 +240,13 @@ namespace Mila::Tests::Deployment
         expectLoadWithinPlan( "qwen4-35b-a3b-q4_0-q8_0", KvCacheCompression::FP8, false );
     }
 
-    TEST( LoadWithinPlanCudaTests, Llama31_8B_Fp4 )
+    TEST( LoadWithinPlanCudaTests, Llama31_8B_Q4_0 )
     {
-        expectLoadWithinPlan( "llama-3.1-8b-instruct-fp4", KvCacheCompression::None, false );
+        expectLoadWithinPlan( "llama-3.1-8b-instruct-q4_0", KvCacheCompression::None, false );
+    }
+
+    TEST( LoadWithinPlanCudaTests, Llama32_3B_Fp8 )
+    {
+        expectLoadWithinPlan( "llama-3.2-3b-instruct-fp8", KvCacheCompression::FP8, false );
     }
 }

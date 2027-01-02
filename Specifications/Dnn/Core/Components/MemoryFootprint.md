@@ -1396,7 +1396,7 @@ memory at the end was 2,685.4 MiB in a lazy run with the step and 2,938.0 in one
 2,489.4 in every eager run. So eager loading costs 196 MiB there, as on the RTX 5060 Ti, and the other 252.6 is a step some runs do not
 take, on the card that drives a display (arithmetic on those readings, not a new measurement). That is how the budget cut below behaves. A
 measurement on that card reads Windows' budget and the process's own use beside free memory, or it cannot tell the two apart.
-`LoadWithinPlan.Cuda.cpp` reads both since 2026-12-29, and there it fails by the budget cut alone. Windows lowered the program's budget by 248.4 MiB during each load, for both models. At the second load Qwen 4 35B-A3B with its
+`LoadWithinPlan.Cuda.cpp` reads both since 2026-12-29, and since 2027-01-02 it judges by what the process holds where the system says it, and prints the cut beside it. Windows lowered the program's budget by 248.4 MiB during each load, for both models. At the second load Qwen 4 35B-A3B with its
 vision tower held 27.6 MiB less than its plan and ended 220.8 beyond it; Gemma 4 12B held 0.9 to 1.2 more and ended 249.3 and 249.6 beyond. At a first load the program itself held up to 45.5 MiB more with Qwen 4 and its drafter, and 30.9 with Gemma: the driver's own, as above.
 
 **The Windows budget cut is not memory Mila uses.** Reproduced without Mila on the RTX 4070 that drives the
@@ -1588,7 +1588,7 @@ in one allocation rounds once per block instead: at most 2 MiB a block, 128 MiB 
 - **Gate.** `PlanEqualsBuild` unchanged; every published model's weights within one granule per block of their
   bytes, measured before and after.
 
-**It is also what keeps repeated loads working on Windows, found 2026-12-29.** Qwen 4's blocks did not opt in at
+**It also puts off a failure of repeated loads on Windows, and does not end it, found 2026-12-29 and corrected 2027-01-02.** Qwen 4's blocks did not opt in at
 first. On the RTX 5060 Ti (driver 621.24) the fifth load of the 35B in one test program then failed in 6 runs of 7
 of the same tests: a copy answered *out of memory* with the card under what the load before it had held, and every
 later call answered the same until the program ended. Windows' graphics log of one failure shows a 4 KiB piece of page
@@ -1606,7 +1606,10 @@ small blocks there are, and one change at a time in the playback says what matte
 | About one block a layer | passes, no defragment |
 | NVIDIA's memory pool | passes, no defragment |
 
-With both of Qwen 4's blocks in arenas the same tests passed the five loads, with no defragment, in the one run made.
+With both of Qwen 4's blocks in arenas the same tests passed the five loads, with no defragment, in the one run made. That run stopped too soon:
+on 2027-01-02, with the same driver, the seventh load of the 35B alone failed (one run), and the fifth when Gemma 4 12B, Qwen 3.8 and Llama were loaded between
+(2 of 2), each with about 15,090 MiB free for a plan of 14,020. The same error, card and lasting failure say it is the same fault; Windows' log was not read this time. What a load
+still allocates in small blocks, outside the layers' weights, has not been counted.
 The pool was not taken: it can hold freed memory that a plan then reads as in use. Not known: whether the RTX 4070 or
 Linux can meet the fault, and why a program filling the card with blocks of random sizes went through 13 defragments unharmed.
 

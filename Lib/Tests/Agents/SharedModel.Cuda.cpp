@@ -51,7 +51,7 @@ namespace Mila::Tests::AI
     TEST( SharedModelCuda, Llama_TheMasterGoesFirstAndNeitherReplyChanges )
     {
         expectTheMasterGoesFirstAndNeitherReplyChanges(
-            { "Llama-3.1-8B-Instruct-fp4", "Llama-3.1-8B-Instruct-fp8", "Llama-3.2-3B-Instruct-bf16", "Llama-3.2-3B-Instruct-fp4" },
+            { "Llama-3.1-8B-Instruct-q4_0", "Llama-3.2-3B-Instruct-fp8" },
             cudaDeviceThatFits );
     }
 

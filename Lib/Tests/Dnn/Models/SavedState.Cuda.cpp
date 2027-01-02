@@ -176,7 +176,7 @@ namespace Mila::Tests::Dnn::Models
             [&] { return Gemma::load( weights, request ); }, gemmaChatPrompt( tokenizer ), { 0, 2, 5 } );
     }
 
-    // About 15 GiB of weights, so it runs only where a device that large is visible.
+    // About 15 GiB of weights, so it runs only where the first device is that large.
     TEST( PausedReplyModelCudaTests, Qwen38_27B_Fp4 )
     {
         using Qwen = QwenModel<DeviceType::Cuda, TensorDataType::BF16>;
@@ -184,6 +184,14 @@ namespace Mila::Tests::Dnn::Models
 
         QwenModelConfig config( 8192 );
         config.withWeightQuantization( WeightQuantization::FP4 );
+
+        const Deployment::Request request = Deployment::Request()
+            .withWeightQuantization( WeightQuantization::FP4 )
+            .withContextLength( 8192 )
+            .withAllowedDevices( Device::Cuda( 0 ) );
+
+        if ( fs::exists( weights ) && !Qwen::planDeployment( weights, request ) )
+            GTEST_SKIP() << "The first CUDA device is too small for Qwen 3.8 27B";
 
         expectPausedReplyAsNeverPaused( "qwen 3.8 27b fp4", weights,
             [&] { return Qwen::load( weights, config, Device::Cuda( 0 ) ); } );

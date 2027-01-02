@@ -509,7 +509,7 @@ namespace Mila::Tests::AI
     TEST( AgentCuda, LlamaStreamsAndCallsATool )
     {
         // The small 3.2 models are not agents, so the gate's Llama is 3.1 8B.
-        const auto name = firstInstalled( { "Llama-3.1-8B-Instruct-fp4", "Llama-3.1-8B-Instruct-fp8" } );
+        const auto name = firstInstalled( { "Llama-3.1-8B-Instruct-q4_0" } );
 
         if ( const auto skipped = whyNotRunnable( name ) )
         {
@@ -549,7 +549,7 @@ namespace Mila::Tests::AI
 
     TEST( AgentCuda, LlamaPrefillsOnlyWhatEachRoundAdds )
     {
-        const auto name = firstInstalled( { "Llama-3.1-8B-Instruct-fp4", "Llama-3.1-8B-Instruct-fp8" } );
+        const auto name = firstInstalled( { "Llama-3.1-8B-Instruct-q4_0" } );
 
         if ( const auto skipped = whyNotRunnable( name ) )
         {
@@ -1537,7 +1537,7 @@ namespace Mila::Tests::AI
         const std::vector<std::optional<std::string>> names{
             firstInstalled( { "gemma-4-12b-it-fp4", "gemma-4-12b-it-q4_0" } ),
             firstInstalled( { "Qwen3.8-27B-fp4", "Qwen3.8-27B-fp4-cb3" } ),
-            firstInstalled( { "Llama-3.1-8B-Instruct-fp4", "Llama-3.1-8B-Instruct-fp8" } ) };
+            firstInstalled( { "Llama-3.1-8B-Instruct-q4_0" } ) };
 
         std::vector<std::string> runnable;
 
@@ -2501,7 +2501,7 @@ namespace Mila::Tests::AI
     {
         int ran = 0;
 
-        for ( const auto* name : { "gemma-4-12b-it-q4_0", "gemma-4-12b-it-fp4", "llama-3.1-8b-instruct-fp4", "Qwen3.8-27B-fp4", "qwen4-35b-a3b-q4_0-q8_0" } )
+        for ( const auto* name : { "gemma-4-12b-it-q4_0", "gemma-4-12b-it-fp4", "llama-3.1-8b-instruct-q4_0", "Qwen3.8-27B-fp4", "qwen4-35b-a3b-q4_0-q8_0" } )
         {
             const auto installed = firstInstalled( { name } );
 
@@ -2546,7 +2546,7 @@ namespace Mila::Tests::AI
         std::string ran;
 
         for ( const auto& installed : { firstInstalled( { "gemma-4-12b-it-q4_0", "gemma-4-12b-it-fp4" } ),
-            firstInstalled( { "Llama-3.2-3B-Instruct-bf16", "Llama-3.2-3B-Instruct-fp4", "Llama-3.1-8B-Instruct-fp4" } ),
+            firstInstalled( { "Llama-3.2-3B-Instruct-fp8", "Llama-3.1-8B-Instruct-q4_0" } ),
             firstInstalled( { "qwen4-35b-a3b-q4_0-q8_0", "qwen4-35b-a3b-q4_0" } ) } )
         {
             if ( whyNotRunnable( installed ).has_value() )

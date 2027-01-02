@@ -34,21 +34,6 @@ Windows reports a pinned block on every card its program uses, and a program tha
 Assistant, 9.7 GiB pinned, a second program would read nothing left where 5.4 GiB is (*arithmetic*), and Qwen 4 on the other card would be refused. It errs safe. Two ways not tried: free memory read without using a card, so
 a program is on one adapter only, and Windows' per-program counters. Found while correcting the count of a program's own.
 
-## A Llama 3.1 package installed before versions were recorded fails a test instead of skipping it
-
-`Lib/Tests/Dnn/Models` (`LoadWithinPlanCudaTests.Llama31_8B_Fp4`) @ 1ad78ea7
-
-The PC's own store holds `llama-3.1-8b-instruct-fp4` with no `architecture_version`, so its chat template is not known and opening it is refused, as designed. The test
-finds the package and fails on the refusal. With the version written in a copy of the record the same weights open and chat. Either the package is installed again, or the test skips
-a package too old to open and says so. Found in the full suite.
-
-## A paused-reply test fails on a 12 GB card instead of saying the model does not fit
-
-`PausedReplyModelCudaTests.Qwen38_27B_Fp4` @ 1ad78ea7
-
-With the RTX 4070 first, Qwen 3.8 27B does not fit and the test fails on the refusal. Its neighbours skip when a model does not fit. Qwen 3.8 is deprecated, so removing the
-test is another answer. Found in the full suite.
-
 ## Layer normalization at FP32 allocates two statistics tensors that its memory figures leave out
 
 `Lib/Src/Dnn/Compute/Devices/Cuda/Operations/Normalizations/LayerNorm/LayerNormOp.ixx` (`mean_tensor_`, `rstd_tensor_`), `Lib/Src/Dnn/Components/Normalization/LayerNorm/LayerNorm.ixx` @ 2577ec48
@@ -117,13 +102,6 @@ Before that, once: *Their morning drink is unknown; asked about it on 2026-12-29
 
 In a chat that held a paste, *Please remember that I drink green tea every morning.* was kept as waiting, as designed, and the tool's result said so. The reply did not say that it waits in 2 of 24 (*measured* 2026-12-29, both cards); one seen before said *Done, it's saved as a note about you*. No other chat is told a waiting entry, so the person would think Mila forgot.
 
-## The test that a load stays within its plan always fails on a card whose memory Windows takes back
-
-`Lib/Tests/Deployment/LoadWithinPlan.Cuda.cpp` @ 2c8a8e0f
-
-It compares free memory with the plan's price, and on the RTX 4070 Windows lowers the program's budget by 248.4 MiB during each load (`MemoryFootprint.md` 11.5), so it fails there for Gemma 4 12B and Qwen 4 35B-A3B though Mila takes at the second load no more than the plan says, within 1.2 MiB. The test now
-prints what the program itself holds beside the budget; it could judge by that where the system says it, and report the cut on its own. Whether a plan leaves room for the cut is another matter, 11.5.1.
-
 ## Twenty-five of the full suite's 3,291 tests take 69% of its time, and nothing says which have to run before every commit
 
 `Lib/Tests` @ 2c8a8e0f
@@ -144,8 +122,6 @@ Four questions for each of the slowest 50. None of them has been read with these
 - **Does it repeat another?** The five tests of the whole Qwen 4 35B-A3B each loaded and quantized it, 359 s of the 746; they now share the published package (`Specifications/Tests/Testing.LoadedModels.md`). The planner's sweeps, seven tests by now, took 312 s and take 119 s: a context that fits nowhere is priced once, and a sweep takes longer steps where more memory changes nothing. The rest have not been read for this.
 - **Is it for a deprecated model?** Qwen 3.8 still has to load, and may not need the rest of its tests.
 - **When does it have to run?** At every commit, or overnight and when a calculation or a model's loading changes. Without the slowest 25 that run would have taken about 529 s (*arithmetic*).
-
-Some tests fail in every run for a reason outside the change, which hides a new failure: the Llama 3.1 package installed before versions were recorded, and the paused reply on a 12 GB card, both filed above.
 
 ## A tool allowed for a chat stays allowed after the person moves to another project
 
@@ -213,3 +189,19 @@ that does to the summary. Found while testing on both MoE models.
 
 Each test makes `mila_installed_model_test_N` in the temporary folder, N counted from zero in its own process, so a second MilaTests writes and removes the same folders.
 Alone they pass. A name with the process in it would keep them apart. Whether other tests name a folder the same way was not looked at. Found while running one filter on two cards.
+
+## Planning Llama or Qwen 3.8 against a given memory reading ignores it and reads the card instead
+
+`Lib/Src/Deployment/Planning/InstalledModelPlanner.ixx` (`planDeployment`), `Lib/Src/Dnn/Models/LlaMa/LlamaModel.ixx` (`planDeployment`) @ 786af2f6
+
+`ModelHandle::planFor( name, request, readings )` says it plans against the readings given. `LlamaModel` and `QwenModel` have no `planDeployment` that takes them, and the planner then calls the one that reads the card, without saying so.
+Given 5,000 MiB free, Llama 3.1 8B was planned at 15,127 MiB on a 16 GB card (*measured*); Gemma 4 and Qwen 4 were planned to the reading. A plan for the card as it is now is right; what is wrong is a plan for another size, and
+two plans compared with each other, which should share one reading. Fix: the two models take readings as Gemma's does, and the fallback goes, so a model without it does not compile. Found while planning each model for an 8 GB card.
+
+## Qwen 4 35B-A3B still fails to load on Windows after enough loads in one program
+
+`Specifications/Dnn/Core/Components/MemoryFootprint.md` 11.8.1, `Lib/Src/Dnn/Compute/Devices/Cuda/CudaDeviceMemoryResource.ixx` @ 786af2f6
+
+The fault of 2026-12-29 is back: placing each layer's weights in one allocation (`0.21.0-dev+242`) put it off and did not end it. *Measured* 2027-01-02, RTX 5060 Ti, driver 621.24: the seventh load of the 35B alone throws *writing the expert table: out of memory*, one run, and the
+fifth when other families are loaded between, 2 runs of 2. Every later call in the program fails too. The RTX 4070 passed the five. A test run that gives each test its own process does not meet it. A suite in one process does, and a server or an app that changes models could.
+December's playback passed when small blocks were cut from 64 MiB ones, so the memory resource doing that for every small block is the fix to try. It is a library change, and its price in a plan has to be exact. Its test is twenty loads in one program, with other families between, and not five.

@@ -1,6 +1,28 @@
 #include <gtest/gtest.h>
+#include <cstdlib>
+#include <filesystem>
+#include <string>
 
 import Mila;
+
+namespace
+{
+    /// The models the suite opens by name are the test store's (make_test_store.py), not the person's own, unless
+    /// MILA_CACHE_DIR names another.
+    void useTheTestStore()
+    {
+        const std::string store = ( std::filesystem::path( TEST_DATA_DIR ) / "TestStore" ).string();
+
+        if ( Mila::Distribution::readEnvironmentVariable( "MILA_CACHE_DIR" ) || !std::filesystem::exists( store ) )
+            return;
+
+#ifdef _WIN32
+        _putenv_s( "MILA_CACHE_DIR", store.c_str() );
+#else
+        setenv( "MILA_CACHE_DIR", store.c_str(), 1 );
+#endif
+    }
+}
 
 class FailureThresholdListener : public testing::EmptyTestEventListener {
 private:
@@ -28,6 +50,7 @@ public:
 int main( int argc, char** argv ) {
     // Mila::initialize() is not called: the suite runs as a program that skips it, so what needed the call fails here.
     ::testing::InitGoogleTest( &argc, argv );
+    useTheTestStore();
 
     // testing::GTEST_FLAG(break_on_failure) = true;
 

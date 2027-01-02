@@ -16,10 +16,12 @@
 #include <gtest/gtest.h>
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <format>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <system_error>
@@ -223,12 +225,22 @@ namespace Mila::Tests::Distribution
 
     TEST( ModelStore, DefaultRootIsTheStoreAreaOfTheMilaFolder )
     {
-        if ( readEnvironmentVariable( "MILA_CACHE_DIR" ) )
+        // The suite names a store of its own (main.cpp), so the variable is taken away for the reading.
+        const std::optional<std::string> named = readEnvironmentVariable( "MILA_CACHE_DIR" );
+        const auto name = []( const std::string& value )
         {
-            GTEST_SKIP() << "MILA_CACHE_DIR names the store";
-        }
+#ifdef _WIN32
+            _putenv_s( "MILA_CACHE_DIR", value.c_str() );
+#else
+            value.empty() ? unsetenv( "MILA_CACHE_DIR" ) : setenv( "MILA_CACHE_DIR", value.c_str(), 1 );
+#endif
+        };
 
-        EXPECT_EQ( resolveStoreRoot(), resolveMilaFolder() / milaArea( {}, "Store" ) );
+        name( "" );
+        const std::filesystem::path root = resolveStoreRoot();
+        name( named.value_or( "" ) );
+
+        EXPECT_EQ( root, resolveMilaFolder() / milaArea( {}, "Store" ) );
     }
 
     TEST( ModelStore, AnAreaIsNamedAsThePlatformNamesItsFolders )

@@ -1583,7 +1583,8 @@ user message and in the system message. 3.2 3B FP4 and BF16: it called again 20 
 BF16 weights' logits are held to HuggingFace's by test. FP4 did so after a call it had made itself too, and with the call
 written behind `<|python_tag|>`, ended with `<|eom_id|>` or not. 3.1 8B FP4: from the note it answered 8 and 19 times in
 20, from the weather 0 and 0, saying the result was an example. 3.1 8B FP8: it called again 20 in 20 in three of the four
-cases, and answered once in 20 in the fourth. The prompt is Meta's template (`LlamaChatProtocolParity`). Data
+cases, and answered once in 20 in the fourth. 3.1 8B Q4_0, measured 2027-01-02 the same way: from the note it called
+again 20 in 20 in both cases, from the weather it answered 0 and 1 in 20. The prompt is Meta's template (`LlamaChatProtocolParity`). Data
 `triage232\` (`p3.log`, `p8.log`, `v3.log`, `v8.log`, `f3.log`, `f8.log`).
 
 `Lib/Tests/Agents/Agent.Cuda.cpp`
@@ -1899,14 +1900,6 @@ Found 2026-12-24 comparing the two after `generate` gained a result. `Model.Gene
 Found running change 1's forced failures (`Specifications/Notebooks/DeviceAssumptions.md`): each mutant of a device module rebuilt about 530 `MilaTests` targets, so eleven mutants were estimated at 40 to 50 minutes, and the run was cut to the two that mattered most. Two causes, not yet split by measurement: a module's bodies live in its interface unit, so a body edit changes what every importer sees; and most test files `import Mila;`, so every test depends on every module. `ninja -t query` on the build would show how much is each. 2026-11-07: noted, moved on. **Direction agreed the same day:** a module that is not a template, not on a per-token path, and has real bodies or includes a backend header gets an implementation unit in an `Implementation/` folder beside it; value types, accessor classes and templates stay in one `.ixx`; existing code moves when a change touches it substantially. First case: `Agent` and `ModelHandle` in the device-blind handle change, with one body edit's rebuild timed before and after; the convention goes into CLAUDE.md with that number, or is dropped if the saving is not there. **Measured at +127:** an edit to `Agent::baseModelRefusal` rebuilt 263 steps in 268 s in the interface and 19 in 20 s in `Implementation/Agent.cpp`; the convention is in CLAUDE.md. What remains here is the other cause. Separately, tests importing only what they use: white-box tests yes, contract tests and apps stay on `import Mila;`, to be measured after the file-name pass.
 
 `Lib/Src/Dnn/Compute/Registry/DeviceRegistryHelpers.ixx`, `Devices/Device.ixx`; `Lib/Tests` (`import Mila;`) @ 0.21.0-dev+125
-
-## A saved-state test loads Qwen 3.8 27B on a card too small for it and fails instead of skipping
-
-`qwen` · `ci`
-
-Found 2026-12-20 running the Qwen tests on the 4070 alone: the load is refused, WeightsExceedDevice, 14.6 GB at context 8192 against 11.6 GB free, and the test fails on the exception. It loads on `Device::Cuda( 0 )` whatever that card is, so it passes only where CUDA 0 is the 16 GB card.
-
-`Lib/Tests/Dnn/Models/SavedState.Cuda.cpp` (`PausedReplyModelCudaTests.Qwen38_27B_Fp4`) @ 0.21.0-dev+208
 
 ## Two developer tools do not compile on Linux
 

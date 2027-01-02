@@ -275,7 +275,7 @@ namespace Mila::Tests::AI
         using Qwen = QwenModel<DeviceType::Cuda, TensorDataType::BF16>;
 
         if ( const auto skipped = compareOnEveryDevice<Llama, Qwen>(
-                 { "Llama-3.2-3B-Instruct-fp4", "Llama-3.1-8B-Instruct-fp4" } ) )
+                 { "Llama-3.2-3B-Instruct-fp8", "Llama-3.1-8B-Instruct-q4_0" } ) )
         {
             GTEST_SKIP() << *skipped;
         }
